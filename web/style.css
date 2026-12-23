@@ -321,3 +321,6 @@ h1 span:last-child{padding-bottom:.24em;margin-bottom:-.24em}
 #region-status{min-height:18px;color:var(--muted);font-size:12px;line-height:1.4}
 @media(max-width:800px){.region-grid{grid-template-columns:1fr}.region-config{order:2}.region-canvas-wrap img{max-height:52vh}}
 @media(max-width:430px){.region-toolbar{align-items:stretch}.region-toolbar span{flex-basis:100%}.region-toolbar button{flex:1}}
+
+/* Keep the reference image and drawing canvas on the exact same aspect ratio. */
+.region-canvas-wrap img{max-height:none}
