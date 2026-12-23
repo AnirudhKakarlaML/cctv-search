@@ -337,12 +337,21 @@ function watch(v,result){
     try{
       const clip=await request('/api/clip',{id:v.id,time:t,before:by('before').value,after:by('after').value})
       if(token!==clips)return
-      overlay.width=clip.width
-      overlay.height=clip.height
-      activeClip=clip
+      const hasOverlay=Array.isArray(clip.frames)&&clip.width>0&&clip.height>0
+      showBoxes.disabled=!hasOverlay
+      if(hasOverlay){
+        overlay.width=clip.width
+        overlay.height=clip.height
+        activeClip=clip
+      }
       player.src=clip.url
       Object.assign(by('download'),{href:clip.url,hidden:false,download:v.name+'-'+Math.floor(t)+'s.mp4'})
       by('info').textContent='Clip '+time(clip.start)+' – '+time(clip.end)+' · Selected frame at +'+(t-clip.start).toFixed(1)+'s'
+      if(!hasOverlay){
+        by('info').textContent+=' · Boxes unavailable. Close the old JARVIS server, reopen run.bat and refresh this page.'
+      }else if(!clip.frames.some(f=>f.objects.length&&f.time>=0&&f.time<=clip.end-clip.start)){
+        by('info').textContent+=' · No objects detected in the sampled frames of this clip.'
+      }
       if(result?.objects&&Math.abs(result.time-t)<.1) by('info').textContent+='  '+result.objects.map(d=>d.name+' '+Math.round(d.score*100)+'%').join(', ')
     }catch(e){if(token===clips)by('info').textContent=e.message}
   }
