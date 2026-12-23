@@ -30,13 +30,7 @@ class ObjectDetector:
     def track(self, frames: Sequence[ExtractedFrame],
               on_progress: Callable[[int, int], None] | None = None
               ) -> tuple[list[FrameDetections], tuple]:
-        """Run ByteTrack sequentially across frames and return detections + track observations.
-
-        The same YOLO model instance is reused. Tracker state is reset before and
-        after this video so IDs cannot leak between separate uploaded videos.
-        Sequential calls are intentional: ByteTrack needs frame order and a
-        persistent tracker state, not independent per-frame predictions.
-        """
+        """Run ByteTrack sequentially and return detections plus temporal observations."""
         frame_list = tuple(frames)
         if not frame_list:
             return [], ()
@@ -45,13 +39,8 @@ class ObjectDetector:
         try:
             for index, frame in enumerate(frame_list, start=1):
                 tracked = self.model.track(
-                    source=str(frame.path),
-                    conf=self.confidence,
-                    device=self.device,
-                    tracker="bytetrack.yaml",
-                    persist=True,
-                    verbose=False,
-                    stream=False,
+                    source=str(frame.path), conf=self.confidence, device=self.device,
+                    tracker="bytetrack.yaml", persist=True, verbose=False, stream=False,
                 )
                 if not isinstance(tracked, (list, tuple)) or len(tracked) != 1:
                     raise RuntimeError(
@@ -70,18 +59,22 @@ class ObjectDetector:
             self._reset_tracker()
 
     def _reset_tracker(self) -> None:
-        """Clear Ultralytics' tracker state between independent video uploads."""
+        """Clear predictor tracker state so independent videos cannot share IDs."""
         predictor = getattr(self.model, "predictor", None)
+        if predictor is None:
+            return
         trackers = getattr(predictor, "trackers", None)
-        if trackers is not None:
+        if trackers:
             for tracker in trackers:
                 reset = getattr(tracker, "reset", None)
                 if callable(reset):
                     reset()
-            # Force the next tracking call to initialise a fresh tracker set.
-            predictor.trackers = None
-            if hasattr(predictor, "vid_path"):
-                predictor.vid_path = None
+        # Ultralytics checks hasattr(predictor, "trackers") when persist=True.
+        # Delete the attribute so the next video creates a fresh BYTETracker.
+        if hasattr(predictor, "trackers"):
+            delattr(predictor, "trackers")
+        if hasattr(predictor, "vid_path"):
+            predictor.vid_path = None
 
     def _detect_batch(self, frames: Sequence[ExtractedFrame]) -> list[FrameDetections]:
         images = [read_image(frame.path) for frame in frames]

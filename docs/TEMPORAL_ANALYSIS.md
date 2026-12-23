@@ -1,28 +1,30 @@
 # Temporal and spatial analysis
 
-The temporal package is independent of the detector and tracker. Its shared TrackObservation contract contains frame_index, timestamp_seconds, track_id, class_name, confidence, and pixel bbox=(x1,y1,x2,y2).
+The temporal package is connected to the ingestion pipeline through the YOLO + ByteTrack stage.
 
 ## Data flow
 
-The tracker owner runs the existing YOLO + ByteTrack implementation and passes one tracking result per sampled ExtractedFrame to ByteTrackAdapter. The adapter maps existing IDs and boxes into TrackObservation. The resulting observations can be grouped into trajectories, split into sliding windows, analysed for motion, and compared with camera-specific regions.
-
-## ByteTrack ownership
-
-The adapter does not instantiate, configure, or modify ByteTrack. It does not invent IDs. Non-empty detection output without IDs is rejected, preventing ordinary YOLO detections from being mistaken for tracked objects. The adapter accepts the standard Ultralytics Results shape: boxes.xyxy, boxes.id, boxes.cls, boxes.conf, and names. If the teammate's wrapper uses a different shape, only the adapter should be adjusted.
+1. Video frames are extracted at the configured sampling interval.
+2. The existing YOLO model runs Ultralytics' built-in ByteTrack sequentially over those frames.
+3. `ByteTrackAdapter` maps tracker IDs, classes, confidence and pixel boxes to validated `TrackObservation` records.
+4. Observations are grouped into camera-scoped trajectories, sliding time windows and pixel-space motion summaries.
+5. Optional camera-specific normalized polygons enable entered, exited and approaching events.
+6. The pipeline writes a per-video temporal summary to `data/temporal/<video_id>.json`.
 
 ## Modules
 
-- windows.py: incremental overlapping timestamp windows; half-open intervals; sorted input required.
-- observations.py: validated, immutable tracker observation contract.
-- trajectory.py: group observations by camera-scoped track ID and sort by timestamp.
-- motion.py: pixel displacement, path length, speed and image-coordinate direction.
-- regions.py: validated normalized polygons attached to a physical camera.
-- events.py: geometric entered, exited and approaching events.
+- `observations.py`: validated immutable tracker observation contract.
+- `windows.py`: incremental overlapping timestamp windows.
+- `trajectory.py`: group observations by camera-scoped track ID.
+- `motion.py`: displacement, path length, speed and image-coordinate direction.
+- `regions.py`: validated normalized polygons attached to a physical camera.
+- `events.py`: entry, exit and geometric approach detection.
+- `tracking/bytetrack.py`: adapter from Ultralytics tracking Results.
 
-## Important limitations
+## Camera configuration
 
-Track IDs are only meaningful within a camera/tracker session. Pixel speeds are not physical speeds without camera calibration. Entry and exit are based on sampled bounding-box centres; approach is a simple geometric distance heuristic, not intent recognition. Track fragmentation and ID switches remain tracker limitations.
+Pass a `Camera` and its matching `Region` objects to `Pipeline.process_video(..., camera=camera, regions=regions)`. If omitted, motion/trajectory summaries still run, while region events are skipped. The camera dimensions must match the source video dimensions.
 
-## Current integration boundary
+## Limitations
 
-The repository's current committed pipeline has YOLO detection but does not yet expose ByteTrack results. This change provides the adapter and independent temporal library without altering ObjectDetector or Pipeline behaviour. The tracker owner can call the adapter at their existing tracking call site once that code is committed.
+Tracking runs on sampled frames, so the extraction interval controls motion continuity and compute cost. Track IDs are scoped to one camera/video processing session. Pixel speeds are not physical speeds without calibration. Approach is a geometric heuristic, not intent recognition.
