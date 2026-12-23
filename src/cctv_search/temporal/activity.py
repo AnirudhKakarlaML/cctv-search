@@ -142,8 +142,8 @@ def build_activity_intervals(
                     direction=direction,
                     mean_detection_confidence=(
                         active.mean_detection_confidence * len(active.evidence_refs)
-                        + pair_confidence * 2
-                    ) / (len(active.evidence_refs) + 2),
+                        + float(current.confidence)
+                    ) / (len(active.evidence_refs) + 1),
                     evidence_refs=active.evidence_refs + (pair_refs[1],),
                 )
             else:
