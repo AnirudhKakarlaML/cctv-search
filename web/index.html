@@ -48,6 +48,26 @@
 <input id="timeline" type="range" min="0" step=".1" aria-label="Choose moment">
 <div class="row"><output id="moment"></output><label>Before (s) <input id="before" type="number" min="0" max="60" value="5"></label><label>After (s) <input id="after" type="number" min="1" max="60" value="10"></label>
 <button id="cut">Update clip</button><a id="download" class="accent" download>Download</a></div></dialog>
+<dialog id="temporal-workspace" class="temporal-workspace" aria-labelledby="temporal-title">
+  <div class="temporal-topbar">
+    <div><p class="eyebrow">VIDEO INTELLIGENCE</p><h2 id="temporal-title">Activity timeline</h2><p id="temporal-subtitle">Review what was observed, when it happened, and the supporting frames.</p></div>
+    <button type="button" id="temporal-close" aria-label="Close activity timeline">×</button>
+  </div>
+  <div id="temporal-status" class="temporal-status" role="status" aria-live="polite">Loading activity analysis…</div>
+  <div id="temporal-summary" class="temporal-summary" hidden></div>
+  <div class="temporal-layout">
+    <section class="temporal-main">
+      <div class="temporal-section-head"><div><h3>What happened</h3><p>Choose an activity to inspect its evidence in the recording.</p></div><label class="temporal-filter-label">Show <select id="temporal-filter"><option value="all">All activity</option><option value="moving">Movement</option><option value="stationary">Stationary</option><option value="appeared">First observed</option><option value="last_observed">Last observed</option><option value="events">Region events</option></select></label></div>
+      <div id="temporal-activity-list" class="temporal-activity-list"></div>
+    </section>
+    <aside class="temporal-aside">
+      <h3>Evidence</h3><p id="temporal-evidence-help">Select an activity to see its evidence.</p>
+      <div id="temporal-evidence" class="temporal-evidence"></div>
+      <div class="temporal-legend"><span><i class="observed"></i> Observed directly</span><span><i class="derived"></i> Derived from movement</span></div>
+      <p class="temporal-caveat">A track is a temporary visual association, not a guaranteed identity. “Last observed” does not prove an object left the scene. Movement describes image-space position, not intent.</p>
+    </aside>
+  </div>
+</dialog>
 <link rel="stylesheet" href="/nova.css?v=2">
 <script type="module" src="/nova.js"></script>
 <button id="nova-launch" aria-haspopup="dialog" aria-expanded="false" aria-controls="nova"><span class="nova-gem" aria-hidden="true">✦</span> Ask Nova</button>
