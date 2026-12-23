@@ -225,3 +225,11 @@ dialog[open]::backdrop{animation:soft .3s}
 h1 span:last-child{padding-bottom:.24em;margin-bottom:-.24em}
 @media (max-width:700px){.art.live canvas{touch-action:pan-y}}
 .themeWave{pointer-events:none;position:fixed;inset:0;z-index:500}
+
+/* Temporal-analysis disclosure added in PR #2. */
+.temporal-panel{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--panel);font-size:13px}
+.temporal-panel summary{cursor:pointer;font-weight:700;color:var(--lav)}
+.temporal-body{padding-top:7px;line-height:1.45;overflow-wrap:anywhere}
+.temporal-body p{margin:6px 0;color:var(--muted)}
+.temporal-body strong{display:block;margin-top:10px}
+.temporal-counts{font-weight:600}

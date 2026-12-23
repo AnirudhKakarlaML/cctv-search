@@ -1,4 +1,5 @@
 """Local JARVIS interface for the existing CCTV pipeline."""
+import json
 import os
 import sqlite3
 import sys
@@ -44,6 +45,22 @@ def library(request):
                "count": v.frame_count, "size": f"{v.width} × {v.height}"}
               for v in db.list_videos()]
     return JSONResponse(dict(videos=videos, classes=db.list_classes()))
+
+
+
+def temporal(request):
+    """Return the persisted temporal analysis for one indexed recording."""
+    video_id = request.path_params["video"]
+    if video_id not in {video.id for video in db.list_videos()}:
+        return PlainTextResponse("Recording unavailable", 404)
+    path = settings.temporal_dir / f"{video_id}.json"
+    if not path.is_file():
+        return JSONResponse({"available": False, "message": "Temporal analysis is not available for this recording."}, status_code=404)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return PlainTextResponse("Temporal analysis could not be read", 500)
+    return JSONResponse(payload)
 
 
 def frame(request):
@@ -127,6 +144,7 @@ def clip(data):
 routes = [
     Route("/library", library),
     Route("/frame/{video}/{index:int}", frame),
+    Route("/temporal/{video}", temporal),
     Route("/progress/{job}", lambda r: JSONResponse(progress.get(r.path_params["job"]))),
     Route("/api/{op}", action, methods=["POST"]),
     Mount("/clips", StaticFiles(directory=settings.clips_dir)),
