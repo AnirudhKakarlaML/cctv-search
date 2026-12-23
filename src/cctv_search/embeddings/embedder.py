@@ -37,13 +37,20 @@ class ClipEmbedder:
 
     def embed_text(self, text: str) -> np.ndarray:
         """Return a float32 vector of shape (dimensions,)."""
-        import torch
-
         if not text.strip():
             raise ValueError("The search text is empty")
+        return self.embed_texts([text.strip()])[0]
+
+    def embed_texts(self, texts: Sequence[str]) -> np.ndarray:
+        """Return a float32 array of shape (number of texts, dimensions)."""
+        return np.stack(run_in_batches(texts, self.batch_size, self._embed_text_batch))
+
+    def _embed_text_batch(self, texts: Sequence[str]) -> list[np.ndarray]:
+        import torch
+
         with torch.inference_mode():
-            tokens = self.tokenizer([text.strip()]).to(self.device)
-            return self._normalize(self.model.encode_text(tokens))[0]
+            tokens = self.tokenizer(list(texts)).to(self.device)
+            return list(self._normalize(self.model.encode_text(tokens)))
 
     def _embed_batch(self, paths: Sequence[Path]) -> list[np.ndarray]:
         import torch

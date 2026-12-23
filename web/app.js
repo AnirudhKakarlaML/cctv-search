@@ -217,8 +217,8 @@ by('reset').onclick=()=>{
 }
 by('apply').onclick=()=>by('filters').close()
 by('filters').onclose=()=>by('filter').classList.toggle('enabled',!!$('#filters :checked')||by('limit').value!=9||by('gap').value!=3)
-by('search').onsubmit=async e=>{
-  e.preventDefault()
+by('search').onsubmit=e=>{e.preventDefault();find(false)}
+async function find(closest){
   const q=query.value.trim()
   if(!q)return
   if(!videos.length)return by('add').click()
@@ -230,11 +230,14 @@ by('search').onsubmit=async e=>{
   more.hidden=true
   msg.textContent='The first search may take a moment while the model loads.'
   try{
-    const hits=await request('/api/search',{query:q,limit:by('limit').value||9,gap:by('gap').value||0,videos:checked('sources'),objects:checked('classes')})
+    const hits=await request('/api/search',{query:q,limit:by('limit').value||9,gap:by('gap').value||0,videos:checked('sources'),objects:checked('classes'),closest})
     if(token!==generation)return
     historyList=[q,...historyList.filter(x=>x!==q)].slice(0,30)
-    by('heading').textContent='Closest matches for “'+q+'”'
-    msg.textContent=hits.length?'Similarity ranks frames relative to each other. Verify matches in the video.':'No matching frames. Try relaxing your filters.'
+    by('heading').textContent=(closest?'Closest frames for “':hits.length?'Matches for “':'No clear match for “')+q+'”'
+    msg.textContent=!hits.length?'Nothing in this footage clearly shows that. Try other words or relax your filters. '
+      :closest?'These are only the nearest frames. They may not show what you searched for.'
+      :'Similarity ranks frames relative to each other. Verify matches in the video.'
+    if(!hits.length&&!closest)node('button',msg,'Show closest frames anyway').onclick=()=>{query.value=q;find(true)}
     more.hidden=!hits.length
     function draw(){
       more.textContent=boxes?'Hide objects':'Show objects'

@@ -31,8 +31,13 @@ class FakeEmbedder:
     def embed_images(self, paths, on_progress=None):
         return np.stack([self._vector(i * 10) for i in range(len(paths))])
 
-    def embed_text(self, text):
-        return self._vector(20)
+    def embed_texts(self, texts):
+        return np.stack([self._vector(self._angle(text)) for text in texts])
+
+    @staticmethod
+    def _angle(text):
+        # "nowhere" points away from every frame; everyday scenes sit closer to them.
+        return 150 if "nowhere" in text else 20 if "anything" in text else 80
 
 
 @pytest.fixture
@@ -54,6 +59,13 @@ def test_upload_to_search_to_delete(pipeline, sample_video):
     assert (best.video_name, round(best.timestamp)) == ("gate.avi", 2)
     pipeline.delete_video(video_id)
     assert pipeline.search("anything") == [] and files(pipeline) == []
+
+
+def test_search_for_something_absent_finds_nothing(pipeline, sample_video):
+    pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "gate.avi")
+    assert pipeline.search("nowhere") == []
+    assert len(pipeline.search("nowhere", include_weak=True)) == 5
+    assert pipeline.search("anything")
 
 
 def test_same_file_twice_replaces_the_index(pipeline, sample_video):

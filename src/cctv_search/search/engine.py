@@ -5,6 +5,7 @@ import numpy as np
 
 from ..models import SearchResult
 from ..storage import Database, VectorStore
+from .relevance import RelevanceCheck
 
 
 class SearchEngine:
@@ -12,13 +13,16 @@ class SearchEngine:
         self.database, self.vectors = database, vectors
 
     def search(self, query: np.ndarray, top_k: int = 12, video_ids: Sequence[str] | None = None,
-               required_classes: Sequence[str] = (), min_gap: float = 0.0) -> list[SearchResult]:
+               required_classes: Sequence[str] = (), min_gap: float = 0.0,
+               check: RelevanceCheck | None = None) -> list[SearchResult]:
         """Return the top_k frames most similar to the query embedding, best first.
 
         video_ids         search only these videos (None means all)
         required_classes  keep only frames where YOLO found every one of these classes
         min_gap           skip a frame within this many seconds of a better result from the
                           same video, so one moment does not fill the whole page
+        check             drop frames that do not really show the query. Without it the closest
+                          frames are always returned, however poor
         """
         if top_k < 1:
             return []
@@ -43,8 +47,17 @@ class SearchEngine:
             matrix = matrix[[frame["embedding_row"] for frame in frames]]
             lengths = np.linalg.norm(matrix, axis=1)
             scores = matrix @ query / np.maximum(lengths, 1e-12)
+            if check is None:
+                keep = np.ones(len(frames), dtype=bool)
+            else:
+                units = matrix / np.maximum(lengths, 1e-12)[:, None]
+                keep = check.matches(units, scores)
+                if check.objects:
+                    keep |= [check.confirmed_by(self.database.get_detections(frame["id"]))
+                             for frame in frames]
             candidates.extend((float(score), video, frame)
-                              for score, frame in zip(scores, frames, strict=True))
+                              for score, frame, kept in zip(scores, frames, keep, strict=True)
+                              if kept)
         candidates.sort(key=lambda item: item[0], reverse=True)
 
         results: list[SearchResult] = []

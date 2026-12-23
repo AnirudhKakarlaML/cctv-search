@@ -39,6 +39,10 @@ def test_text(embedder):
     assert np.linalg.norm(vector) == pytest.approx(1, abs=1e-5)
 
 
+def test_many_texts(embedder):
+    assert embedder.embed_texts(["a", "b", "c"]).shape == (3, 512)
+
+
 def test_empty_text(embedder):
     with pytest.raises(ValueError):
         embedder.embed_text("   ")

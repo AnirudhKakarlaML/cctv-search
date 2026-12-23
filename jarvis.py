@@ -200,7 +200,8 @@ def search(data):
         if not ids:
             return []
         results = pipeline.search(query, max(1, min(int(data["limit"]), 30)), ids,
-                                  data["objects"], max(0, min(float(data["gap"]), 30)))
+                                  data["objects"], max(0, min(float(data["gap"]), 30)),
+                                  include_weak=bool(data.get("closest")))
         with sqlite3.connect(settings.db_path) as conn:
             return [dict(id=r.video_id, time=r.timestamp, score=float(r.score),
                          index=conn.execute("SELECT embedding_row FROM frames WHERE id=?",

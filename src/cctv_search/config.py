@@ -20,6 +20,7 @@ class Settings:
     detection_batch_size: int = _env("CCTV_DETECTION_BATCH", 16)
     clip_model: str = _env("CCTV_CLIP_MODEL", "ViT-B-32")
     clip_pretrained: str = _env("CCTV_CLIP_PRETRAINED", "laion2b_s34b_b79k")
+    match_margin: float = _env("CCTV_MATCH_MARGIN", -0.02)
     embedding_batch_size: int = _env("CCTV_EMBEDDING_BATCH", 32)
 
     @property

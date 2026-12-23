@@ -78,7 +78,8 @@ Suppose you search for **“a person carrying a red backpack”**.
 1. **Index the recording.** OpenCV samples frames at your chosen interval. YOLO records objects in each frame, and OpenCLIP converts each frame into a vector. JARVIS saves the results locally so later searches can reuse them.
 2. **Filter the candidates.** If you select a recording and require both `person` and `backpack`, SQLite returns only frames from that recording where YOLO detected both. Leave object filters empty if detections are missing.
 3. **Rank the frames.** OpenCLIP encodes your description. NumPy compares it with candidate frame vectors and sorts the results by cosine similarity. The minimum gap suppresses nearby matches from the same recording.
-4. **Review the evidence.** Select a timestamp, adjust the seconds before and after it, then preview or download the clip. A high similarity score indicates a closer match to your words. Verify the actual event in the video.
+4. **Drop frames that do not fit.** JARVIS also compares each frame with a list of everyday scenes. If one describes the frame clearly better than your words, the frame is left out. If no frame is left, you see **No clear match**, with a button to show the closest frames anyway. A detected object that your search names, such as “bicycle”, counts as a match. Searches about guns must also look like someone holding a gun.
+5. **Review the evidence.** Select a timestamp, adjust the seconds before and after it, then preview or download the clip. A high similarity score indicates a closer match to your words. Verify the actual event in the video.
 
 **Search and Ask Nova serve different purposes.** Type a scene description into Search to find frames. Ask Nova a question like “How do I export a clip?” for instructions. Nova can report the current recording and frame counts. It does not inspect the video itself.
 
@@ -111,6 +112,7 @@ The main entry point is [jarvis.py](jarvis.py). It starts the local server and c
 | [storage/database.py](src/cctv_search/storage/database.py) | Defines the SQLite schema and queries videos, frames, timestamps and detected objects. |
 | [storage/vectors.py](src/cctv_search/storage/vectors.py) | Reads, writes and deletes one NumPy vector matrix per recording. |
 | [search/engine.py](src/cctv_search/search/engine.py) | Scores candidates, applies the minimum time gap and returns the best matches. |
+| [search/relevance.py](src/cctv_search/search/relevance.py) | Decides whether a frame really shows the search text. Edit the list of everyday scenes here. |
 | [clips.py](src/cctv_search/clips.py) | Runs FFmpeg and caches exported clips. |
 | [models.py](src/cctv_search/models.py) | Defines the shared data types for frames, detections and search results. |
 | [config.py](src/cctv_search/config.py) | Sets model names, batch sizes, confidence thresholds and storage paths. |
@@ -166,6 +168,7 @@ Set environment variables before starting the app. Defaults are defined in [conf
 | `CCTV_DETECTION_CONFIDENCE` | `0.35` | lower finds more objects, with more mistakes |
 | `CCTV_DETECTION_BATCH` | `16` | halved automatically if the GPU runs out of memory |
 | `CCTV_EMBEDDING_BATCH` | `32` | same |
+| `CCTV_MATCH_MARGIN` | `-0.02` | How closely a frame must fit a search. Raise it (for example `0.0`) for fewer false matches, lower it (`-0.04`) for fewer missed ones. |
 
 If you change the CLIP model, process your videos again.
 
@@ -191,6 +194,8 @@ For frontend changes, also check both themes, ask Nova how to upload a video, ru
 
 - Search looks at single frames. It cannot yet answer questions about behaviour over time, such as
   "bag left unattended". That needs object tracking.
+- The match check is not perfect. Small details, such as glasses or a distant van, can be missed, and
+  a wrong frame can still get through. **No clear match** does not prove that something did not happen.
 - CLIP sees the whole frame at a small size, so tiny or distant objects are easy to miss. The
   "Must contain" filter helps.
 - YOLO11n knows 80 everyday classes and makes mistakes on small objects.

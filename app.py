@@ -139,13 +139,16 @@ with st.form("search", border=False):
         top_k = third.slider("Number of results", 3, 30, 9, step=3)
         min_gap = third.slider("Seconds between results", 0, 30, 3,
                                help="Stops one moment from filling the whole page.")
+        weak = st.checkbox("Show the closest frames even if nothing matches")
 
 if submitted:
     if query.strip():
         try:
             with st.spinner("Searching"):
                 st.session_state.results = pipeline.search(
-                    query, top_k, [video.id for video in chosen] or None, classes, min_gap)
+                    query, top_k, [video.id for video in chosen] or None, classes, min_gap,
+                    include_weak=weak)
+                st.session_state.weak = weak
                 st.session_state.query = query.strip()
         except Exception as error:
             st.session_state.pop("results", None)
@@ -157,14 +160,15 @@ results = st.session_state.get("results")
 if results is None:
     st.stop()
 if not results:
-    st.info("No frames match these filters. Remove a filter and search again.")
+    st.info(f"No clear match for “{st.session_state.query}”. Try other words, remove a filter, "
+            "or tick **Show the closest frames even if nothing matches** under Filters.")
     st.stop()
 
 heading, option = st.columns([4, 1], vertical_alignment="bottom")
-heading.subheader(f"Closest matches for “{st.session_state.query}”")
+heading.subheader(f"{'Closest frames' if st.session_state.weak else 'Matches'} for “{st.session_state.query}”")
 show_boxes = option.toggle("Show objects", value=True)
 st.caption("Higher similarity means a closer match. Scores rarely pass 0.35, so compare them with "
-           "each other. The closest frames are always shown, even if nothing truly fits.")
+           "each other. Always check the video.")
 
 durations = {video.id: video.duration for video in videos}
 for row in range(0, len(results), 3):

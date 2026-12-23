@@ -13,7 +13,7 @@ from .detection import ObjectDetector
 from .embeddings import ClipEmbedder
 from .ingestion import extract_frames
 from .models import SearchResult
-from .search import SearchEngine
+from .search import GUN_SCENE, SCENES, RelevanceCheck, SearchEngine, embed_phrases
 from .storage import Database, VectorStore
 from .temporal.activity import build_activity_intervals, observation_id
 from .temporal import (
@@ -32,6 +32,7 @@ class Pipeline:
         self.vectors = VectorStore(self.settings.embeddings_dir)
         self.engine = SearchEngine(self.database, self.vectors)
         self._detector, self._embedder = detector, embedder
+        self._scenes = None
         self._lock = threading.RLock()
 
     @property
@@ -186,9 +187,22 @@ class Pipeline:
         return video_id
 
     def search(self, text: str, top_k: int = 12, video_ids: Sequence[str] | None = None,
-               required_classes: Sequence[str] = (), min_gap: float = 0.0) -> list[SearchResult]:
-        return self.engine.search(self.embedder.embed_text(text), top_k, video_ids,
-                                  required_classes, min_gap)
+               required_classes: Sequence[str] = (), min_gap: float = 0.0,
+               include_weak: bool = False) -> list[SearchResult]:
+        """Return matching frames, best first, or an empty list if nothing really matches.
+
+        include_weak=True returns the closest frames even when none of them fit the text.
+        """
+        if not text.strip():
+            raise ValueError("The search text is empty")
+        query = embed_phrases(self.embedder.embed_texts, [text])[0]
+        check = None
+        if not include_weak:
+            if self._scenes is None:
+                self._scenes = embed_phrases(self.embedder.embed_texts, [*SCENES, GUN_SCENE])
+            check = RelevanceCheck(text, query, self._scenes[:-1],
+                                   self.settings.match_margin, self._scenes[-1])
+        return self.engine.search(query, top_k, video_ids, required_classes, min_gap, check)
 
     def delete_video(self, video_id: str) -> None:
         with self._lock:

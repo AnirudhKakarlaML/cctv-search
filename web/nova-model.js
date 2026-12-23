@@ -38,12 +38,12 @@ const topics = {
   ],
   nohits: [
     'no results|no matches|cannot find anything|missing results|wrong results|nothing found|inaccurate search|empty results|poor matches|why search not working|results are bad',
-    'Check that your recording appears in Library. In Search filters, choose Reset and Apply filters, then try a simple phrase like “person walking”. If a brief event is missing, reprocess with a shorter frame interval.',
+    'No clear match means no frame fits your words well enough. Choose Show closest frames anyway to see the nearest ones. Otherwise, check that your recording appears in Library. In Search filters, choose Reset and Apply filters, then try a simple phrase like “person walking”. If a brief event is missing, reprocess with a shorter frame interval.',
     'filters'
   ],
   scores: [
     'similarity|score|ranking|confidence|what do numbers mean|similarity score|accuracy|highest match|low score',
-    'Similarity ranks how closely each frame matches your words. It isn’t a probability. Object confidence is a separate estimate for a detected object. Always check the clip, since the closest result may still be wrong.'
+    'Similarity ranks how closely each frame matches your words. It isn’t a probability. Object confidence is a separate estimate for a detected object. Always check the clip, since a result may still be wrong.'
   ],
   objects: [
     'boxes|detections|bounding boxes|show objects|hide objects|green rectangles|detect objects|what objects are detected',

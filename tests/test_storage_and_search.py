@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from cctv_search.models import Detection, FrameDetections
-from cctv_search.search import SearchEngine
+from cctv_search.search import RelevanceCheck, SearchEngine
+from cctv_search.search.relevance import named_objects
 from cctv_search.storage import Database, VectorStore
 
 PERSON = Detection("person", 0.9, (1.0, 2.0, 3.0, 4.0))
@@ -67,3 +68,31 @@ def test_index_survives_a_restart(index, tmp_path):
 def test_different_model_is_reported(index):
     with pytest.raises(ValueError, match="different embedding model"):
         index[0].search(np.ones(3))
+
+
+def test_check_drops_frames_that_fit_an_everyday_scene_better(index):
+    query, scenes = np.array([1.0, 0.0]), np.array([[0.0, 1.0]])
+    found = index[0].search(query, check=RelevanceCheck("a red kite", query, scenes))
+    assert [(r.video_id, r.timestamp) for r in found] == [("gate", 0), ("gate", 1)]
+
+
+def test_detected_object_counts_as_a_match(index):
+    # The lobby frame looks more like the scene, but YOLO found a car in it.
+    query, scenes = np.array([1.0, 0.0]), np.array([[0.0, 1.0]])
+    found = index[0].search(query, check=RelevanceCheck("a car", query, scenes))
+    assert [(r.video_id, r.timestamp) for r in found] == [("gate", 0), ("gate", 1), ("lobby", 0)]
+
+
+def test_gun_search_must_look_like_a_gun():
+    frame, sport = np.array([[1.0, 0.0]]), np.array([[0.9, 0.1]])
+    gun_scene = np.array([0.0, 1.0])
+    for text, expected in [("gun shooting", False), ("football", True)]:
+        check = RelevanceCheck(text, np.array([1.0, 0.0]), sport * 0.7, gun_scene=gun_scene)
+        assert check.matches(frame, np.array([1.0])).tolist() == [expected]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Person walking", {"person"}), ("people with bikes", {"person", "bicycle"}),
+    ("a red car", set()), ("gun shooting", set()), ("walking", set())])
+def test_named_objects(text, expected):
+    assert named_objects(text) == expected
