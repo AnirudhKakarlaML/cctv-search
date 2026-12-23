@@ -170,3 +170,13 @@ def test_temporal_payload_persists_source_observations_windows_and_activities(
     assert payload["windows"][0]["observation_refs"]
     assert any(item["activity_type"] == "moving" for item in payload["activities"])
     assert payload["activities"][0]["evidence_refs"]
+
+
+def test_pipeline_prefers_combined_inference(pipeline, sample_video):
+    class CombinedDetector:
+        def detect_and_track(self, frames, on_progress):
+            return FakeDetector().detect(frames, on_progress), ()
+
+    pipeline = Pipeline(pipeline.settings, CombinedDetector(), FakeEmbedder())
+    pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "combined.avi")
+    assert pipeline.search("anything", top_k=1)[0].video_name == "combined.avi"

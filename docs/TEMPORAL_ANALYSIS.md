@@ -1,6 +1,6 @@
 # Temporal and spatial analysis
 
-The temporal package is connected to ingestion through separate YOLO detection and ByteTrack passes.
+The temporal package is connected to ingestion through batched YOLO inference shared by search and ByteTrack.
 
 ## Data flow
 

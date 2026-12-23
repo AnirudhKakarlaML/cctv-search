@@ -5,20 +5,18 @@ The project uses Ultralytics' maintained ByteTrack implementation alongside the 
 ## Per-video flow
 
 1. Extracted frames are processed in timestamp order.
-2. The ordinary detection pass runs batched YOLO inference and supplies the detection records persisted for object search.
-3. A separate tracking pass calls the existing YOLO model's track method once per frame, using the standard bytetrack.yaml tracker and persistent state.
-4. Tracker state is reset before and after a video so IDs do not leak between independent uploads.
+2. YOLO processes each batch once at the lower of the configured search confidence and ByteTrack's low threshold (normally 0.10).
+3. Search keeps the original detector boxes at or above the search threshold (normally 0.35). ByteTrack receives the full batch in frame order, including empty frames.
+4. Each video gets its own tracker. GPU transfers finish before tracking starts on a batch, so a smaller batch retry cannot advance the tracker twice.
 5. ByteTrackAdapter maps each Ultralytics tracking Results object to validated TrackObservation records. It never invents IDs.
 6. The pipeline builds camera-scoped trajectories, sliding windows and motion summaries. If a matching Camera and camera-specific Region polygons are supplied, it also detects entered, exited and approaching events.
 7. A JSON summary is written to data/temporal/<video_id>.json.
 
-## Why detection and tracking are separate
+## Search and tracking
 
-ByteTrack may filter detections while associating tracks, especially for objects that do not become confirmed tracks. Persisting those tracked Results as ordinary detections could silently change object-search results. The pipeline therefore runs the original batched detection pass for search records and a separate sequential tracking pass for temporal observations. This costs an additional YOLO inference pass during ingestion, but preserves existing detection semantics.
+A weak detection can help ByteTrack retain an existing ID without becoming a search result. Conversely, a strong detection can appear in search before ByteTrack confirms a new track. The two outputs share inference and are stored separately. The tracker uses the bundled Ultralytics configuration. Install the updated requirements (including the LAP solver) before processing videos.
 
 ## Configuration and API
-
-Ultralytics is already a dependency in requirements.txt; its standard ByteTrack configuration is used. No separate tracker package is required.
 
 Pass a Camera and its matching Region objects to Pipeline.process_video(..., camera=camera, regions=regions). If omitted, trajectory and motion summaries still run, while region events are skipped. Camera dimensions must match the source video frame dimensions.
 
