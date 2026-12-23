@@ -79,13 +79,31 @@ def detect_region_events(
         inside = tuple(_point_in_polygon(point, polygon) for point in positions)
         distances = tuple(_distance_to_polygon(point, polygon) for point in positions)
 
+        crossed_between_samples = False
         for index in range(1, len(positions)):
             if not inside[index - 1] and inside[index]:
                 events.append(_event("entered", trajectory, region, timestamps[index]))
             elif inside[index - 1] and not inside[index]:
                 events.append(_event("exited", trajectory, region, timestamps[index]))
+            elif not inside[index - 1] and not inside[index]:
+                # At low sampling rates an object can pass completely through a
+                # narrow region between two sampled frames. Detect the geometric
+                # path crossing instead of requiring a sampled centre inside it.
+                intervals = _inside_segment_intervals(
+                    positions[index - 1], positions[index], polygon
+                )
+                for start_fraction, end_fraction in intervals:
+                    start_time = timestamps[index - 1] + (
+                        timestamps[index] - timestamps[index - 1]
+                    ) * start_fraction
+                    end_time = timestamps[index - 1] + (
+                        timestamps[index] - timestamps[index - 1]
+                    ) * end_fraction
+                    events.append(_event("entered", trajectory, region, start_time))
+                    events.append(_event("exited", trajectory, region, end_time))
+                    crossed_between_samples = True
 
-        if len(positions) >= 2 and not inside[0] and not inside[-1]:
+        if len(positions) >= 2 and not crossed_between_samples and not inside[0] and not inside[-1]:
             before, after = distances[0], distances[-1]
             if (
                 before - after >= float(min_approach_distance_pixels)
@@ -124,6 +142,50 @@ def _event(
         distance_before_pixels=distance_before_pixels,
         distance_after_pixels=distance_after_pixels,
     )
+
+
+def _inside_segment_intervals(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    polygon: tuple[tuple[float, float], ...],
+) -> tuple[tuple[float, float], ...]:
+    """Return portions of a sampled centre path that lie inside a polygon.
+
+    Fractions are relative to the start/end observations. This recovers complete
+    crossings that would otherwise be missed when both sampled endpoints are
+    outside a narrow region.
+    """
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    if dx == 0.0 and dy == 0.0:
+        return ()
+
+    intersections: list[float] = []
+    for edge_start, edge_end in zip(polygon, polygon[1:] + polygon[:1]):
+        ex = edge_end[0] - edge_start[0]
+        ey = edge_end[1] - edge_start[1]
+        denominator = dx * ey - dy * ex
+        if abs(denominator) <= 1e-12:
+            continue
+        qx, qy = edge_start[0] - start[0], edge_start[1] - start[1]
+        fraction = (qx * ey - qy * ex) / denominator
+        edge_fraction = (qx * dy - qy * dx) / denominator
+        if -1e-10 <= fraction <= 1.0 + 1e-10 and -1e-10 <= edge_fraction <= 1.0 + 1e-10:
+            intersections.append(min(1.0, max(0.0, fraction)))
+
+    cuts = [0.0]
+    for fraction in sorted(intersections):
+        if fraction - cuts[-1] > 1e-8:
+            cuts.append(fraction)
+    if 1.0 - cuts[-1] > 1e-8:
+        cuts.append(1.0)
+
+    intervals = []
+    for left, right in zip(cuts, cuts[1:]):
+        midpoint = ((start[0] + dx * (left + right) / 2),
+                    (start[1] + dy * (left + right) / 2))
+        if right - left > 1e-8 and _point_in_polygon(midpoint, polygon):
+            intervals.append((left, right))
+    return tuple(intervals)
 
 
 def _point_in_polygon(
