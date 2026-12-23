@@ -111,6 +111,8 @@ function options(id,values){
 async function refresh(){
   const data=await request('/library')
   videos=data.videos
+  window.jarvisVideos=videos
+  document.dispatchEvent(new CustomEvent('jarvis:videos-ready',{detail:videos}))
   options('sources',videos.map(v=>[v.id,v.name]))
   options('classes',data.classes.map(x=>[x,x]))
   show(page)
