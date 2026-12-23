@@ -48,6 +48,27 @@
 <input id="timeline" type="range" min="0" step=".1" aria-label="Choose moment">
 <div class="row"><output id="moment"></output><label>Before (s) <input id="before" type="number" min="0" max="60" value="5"></label><label>After (s) <input id="after" type="number" min="1" max="60" value="10"></label>
 <button id="cut">Update clip</button><a id="download" class="accent" download>Download</a></div></dialog>
+<dialog id="region-workspace" class="region-workspace" aria-labelledby="region-title">
+  <div class="region-topbar"><div><p class="eyebrow">CAMERA SETUP</p><h2 id="region-title">Draw monitoring regions</h2><p>Mark an area on the video frame to detect when tracked objects enter or leave it.</p></div><button type="button" id="region-close" aria-label="Close region editor">×</button></div>
+  <div class="region-grid">
+    <section class="region-draw">
+      <div class="region-toolbar"><span id="region-instructions">Click the frame to add polygon corners. Add at least 3 points.</span><button type="button" id="region-undo">Undo point</button><button type="button" id="region-clear">Clear points</button></div>
+      <div class="region-canvas-wrap"><img id="region-frame" alt="Reference frame from this recording"><canvas id="region-canvas" aria-label="Interactive frame for drawing a polygon"></canvas></div>
+      <p class="region-hint">Coordinates are saved relative to the frame, so they remain aligned with this camera resolution.</p>
+    </section>
+    <aside class="region-config">
+      <h3>Region details</h3>
+      <label>Region name<input id="region-name" maxlength="60" placeholder="e.g. Main entrance"></label>
+      <label>Area type<select id="region-type"><option value="entrance">Entrance</option><option value="exit">Exit</option><option value="door">Doorway</option><option value="restricted">Restricted area</option><option value="custom" selected>Custom area</option></select></label>
+      <button type="button" class="accent" id="region-add" disabled>Add region</button>
+      <div class="region-saved-head"><h3>Saved regions</h3><span id="region-count">0</span></div>
+      <div id="region-list" class="region-list"></div>
+      <p class="region-note">After saving, entry and exit events are recalculated from the recording's existing tracked observations. This does not rerun detection.</p>
+      <button type="button" class="accent" id="region-save">Save regions & update timeline</button>
+      <p id="region-status" role="status" aria-live="polite"></p>
+    </aside>
+  </div>
+</dialog>
 <dialog id="temporal-workspace" class="temporal-workspace" aria-labelledby="temporal-title">
   <div class="temporal-topbar">
     <div><p class="eyebrow">VIDEO INTELLIGENCE</p><h2 id="temporal-title">Activity timeline</h2><p id="temporal-subtitle">Review what was observed, when it happened, and the supporting frames.</p></div>
@@ -69,6 +90,7 @@
   </div>
 </dialog>
 <script src="/temporal.js?v=1" defer></script>
+<script src="/regions.js?v=1" defer></script>
 <link rel="stylesheet" href="/nova.css?v=2">
 <script type="module" src="/nova.js"></script>
 <button id="nova-launch" aria-haspopup="dialog" aria-expanded="false" aria-controls="nova"><span class="nova-gem" aria-hidden="true">✦</span> Ask Nova</button>
