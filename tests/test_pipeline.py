@@ -170,3 +170,45 @@ def test_temporal_payload_persists_source_observations_windows_and_activities(
     assert payload["windows"][0]["observation_refs"]
     assert any(item["activity_type"] == "moving" for item in payload["activities"])
     assert payload["activities"][0]["evidence_refs"]
+
+
+def test_pipeline_prefers_combined_inference(pipeline, sample_video):
+    class CombinedDetector:
+        def detect_and_track(self, frames, on_progress):
+            return FakeDetector().detect(frames, on_progress), ()
+
+    pipeline = Pipeline(pipeline.settings, CombinedDetector(), FakeEmbedder())
+    pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "combined.avi")
+    assert pipeline.search("anything", top_k=1)[0].video_name == "combined.avi"
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_playback_clip_uses_relative_times_and_optional_ids(
+        pipeline, sample_video, monkeypatch, tracked):
+    import json
+    import sqlite3
+
+    monkeypatch.setenv("CCTV_DATA_DIR", str(pipeline.settings.data_dir))
+    import jarvis
+
+    monkeypatch.setattr(jarvis, "settings", pipeline.settings)
+    monkeypatch.setattr(jarvis, "db", pipeline.database)
+    monkeypatch.setattr(jarvis, "make_clip", lambda *args: sample_video)
+    video_id = pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "test.avi", interval=1)
+    with sqlite3.connect(pipeline.settings.db_path) as conn:
+        conn.execute("DELETE FROM detections WHERE frame_id IN "
+                     "(SELECT id FROM frames WHERE video_id=? AND timestamp=3)", (video_id,))
+    path = pipeline.settings.temporal_dir / f"{video_id}.json"
+    if tracked:
+        path.write_text(json.dumps({"observations": [
+            dict(frame_index=20, class_name="person", bbox=[0, 0, 9, 9], track_id=7)
+        ]}), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+    clip = jarvis.clip(dict(id=video_id, time=2, before=1, after=2))
+    assert (clip["width"], clip["height"], clip["start"]) == (64, 48, 1)
+    samples = {frame["time"]: frame["objects"] for frame in clip["frames"]}
+    assert samples[2] == []
+    assert samples[1][0]["box"] == [0, 0, 9, 9]
+    assert samples[1][0].get("track") == (7 if tracked else None)

@@ -80,15 +80,15 @@ class Pipeline:
                                           on_progress=stage("Extracting frames", 0.02, 0.22))
             report("Loading detection and tracking model", 0.22)
 
-            # Keep ordinary YOLO detections for searchable records. ByteTrack can
-            # filter detections, so its Results must not replace this data.
-            detections = self.detector.detect(frames, stage("Detecting objects", 0.24, 0.40))
-            if callable(getattr(self.detector, "track", None)):
-                observations = self.detector.track(
-                    frames, stage("YOLO + ByteTrack tracking", 0.40, 0.58))
+            combined = getattr(self.detector, "detect_and_track", None)
+            if callable(combined):
+                detections, observations = combined(
+                    frames, stage("Detecting and tracking objects", 0.24, 0.58))
             else:
-                # Preserve compatibility with injected detection-only detectors.
-                observations = ()
+                # Compatibility with injected detectors using the original API.
+                detections = self.detector.detect(frames, stage("Detecting objects", 0.24, 0.40))
+                track = getattr(self.detector, "track", None)
+                observations = track(frames, stage("Tracking objects", 0.40, 0.58)) if callable(track) else ()
 
             resolved_camera_id = camera_id or (camera.camera_id if camera else video_id)
             trajectories = build_trajectories(observations, resolved_camera_id)
