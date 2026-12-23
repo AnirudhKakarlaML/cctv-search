@@ -23,6 +23,11 @@ input,progress{accent-color:var(--lav)}
 input[type=number],select,#cut{background:#26283a;padding:9px;border-radius:7px}
 input[type=number]{width:70px}
 #viewer{width:min(980px,95vw)}
+#reportDialog p{line-height:1.55}
+#reportNotes{display:block;box-sizing:border-box;width:100%;margin-top:10px;padding:12px;border:1px solid var(--muted);border-radius:10px;color:inherit;background:transparent;resize:vertical;font:inherit}
+#reportRange{font-variant-numeric:tabular-nums}
+#reportStatus:empty{display:none}
+#saveReport{margin-top:16px}
 video,progress,#timeline{width:100%;margin-top:10px}
 video{max-height:53vh;background:black;border-radius:10px}
 #screen{position:relative;margin-top:10px;overflow:hidden;border-radius:10px;background:black}

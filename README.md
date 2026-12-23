@@ -4,6 +4,12 @@ Find a moment in local video recordings using a plain-English description. JARVI
 
 [Setup](#start-on-windows) · [Tech stack](#tech-stack) · [Search flow](#how-a-search-works) · [Project map](#project-map) · [Local data](#local-data) · [Settings](#settings) · [Tests](#tests)
 
+## Export a PDF report
+
+Open a recording or search result. Select a moment, adjust the clip range and click **Update clip**. Choose **PDF report**, optionally enter reviewer notes, then select **Download PDF report**. Run **setup.bat** once after upgrading to install ReportLab.
+
+The report uses the selected timeline moment and the nearest indexed image in the clip. Times are relative to the original recording. A detection counts one box in one sampled frame. Tracking IDs are local to a recording and can split or change. Always verify observations in the source video. The PDF contains footage and notes, so share it carefully. JARVIS generates it in memory on your computer.
+
 ## Start on Windows
 
 1. Install Git and Python 3.12. Open a terminal where you want to store the project.

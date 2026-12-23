@@ -12,7 +12,7 @@
  }catch{}
 }
 </script>
-<link rel="stylesheet" href="/style.css?v=play4"><script src="/app.js?v=play5" defer></script><script type="module" src="/lens.js?v=prism3"></script></head>
+<link rel="stylesheet" href="/style.css?v=report1"><script src="/app.js?v=report1" defer></script><script type="module" src="/lens.js?v=prism3"></script></head>
 <body>
 <header><div class="logo"><svg width="36" height="36" viewBox="0 0 40 40"><defs><path id="blade" d="M12.8 2.4A19 19 0 0 1 26.7 2.2L34 14H20Z" fill="black" stroke="#fff8ef" stroke-width="1.3"/></defs><g id="iris"></g></svg>JARVIS<span>AI CCTV FOOTAGE SEARCH</span></div>
 <nav><button class="active">Search</button><button>Library</button><button>History</button></nav>
@@ -47,7 +47,18 @@
 <p id="info" role="status"></p>
 <input id="timeline" type="range" min="0" step=".1" aria-label="Choose moment">
 <div class="row"><output id="moment"></output><label>Before (s) <input id="before" type="number" min="0" max="60" value="5"></label><label>After (s) <input id="after" type="number" min="1" max="60" value="10"></label>
-<button id="cut">Update clip</button><a id="download" class="accent" download>Download</a></div></dialog>
+<button id="cut">Update clip</button><a id="download" download>Download clip</a>
+<button id="report" class="accent" disabled>PDF report</button></div></dialog>
+<dialog id="reportDialog" aria-labelledby="reportTitle">
+<button class="close" aria-label="Close report">×</button>
+<h2 id="reportTitle">CCTV analysis report</h2>
+<p id="reportRange"></p>
+<p>Includes the nearest indexed frame, detection counts and available tracking IDs for this clip.</p>
+<label for="reportNotes">Reviewer notes (optional)</label>
+<textarea id="reportNotes" rows="4" maxlength="400" placeholder="Add your observations or case reference"></textarea>
+<p role="status" id="reportStatus"></p>
+<button class="accent" id="saveReport">Download PDF report</button>
+</dialog>
 <link rel="stylesheet" href="/nova.css?v=2">
 <script type="module" src="/nova.js"></script>
 <button id="nova-launch" aria-haspopup="dialog" aria-expanded="false" aria-controls="nova"><span class="nova-gem" aria-hidden="true">✦</span> Ask Nova</button>

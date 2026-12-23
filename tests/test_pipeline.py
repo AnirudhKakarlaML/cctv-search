@@ -212,3 +212,27 @@ def test_playback_clip_uses_relative_times_and_optional_ids(
     assert samples[2] == []
     assert samples[1][0]["box"] == [0, 0, 9, 9]
     assert samples[1][0].get("track") == (7 if tracked else None)
+
+
+def test_pdf_export_and_invalid_ranges(pipeline, sample_video, monkeypatch):
+    monkeypatch.setenv("CCTV_DATA_DIR", str(pipeline.settings.data_dir))
+    import jarvis
+    from cctv_search.report import note_lines
+
+    monkeypatch.setattr(jarvis, "settings", pipeline.settings)
+    monkeypatch.setattr(jarvis, "db", pipeline.database)
+    video_id = pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "test.avi", interval=1)
+    params = dict(id=video_id, start=1, moment=2, end=4, notes="W" * 400)
+    pdf = jarvis.pdf_report(params)
+    assert pdf.startswith(b"%PDF-") and pdf.rstrip().endswith(b"%%EOF")
+    assert b"/Subtype /Image" in pdf
+    assert "".join(note_lines(params["notes"])) == params["notes"]
+    assert len(list(note_lines(params["notes"]))) <= 9
+
+    # A short clip between indexed frames still has a valid report.
+    empty = jarvis.pdf_report(dict(params, start=1.1, moment=1.2, end=1.3))
+    assert empty.startswith(b"%PDF-") and b"/Subtype /Image" not in empty
+    for invalid in [dict(id="missing"), dict(start=-1), dict(end=8), dict(moment=0),
+                    dict(moment=float("nan")), dict(notes="a"*401)]:
+        with pytest.raises(ValueError):
+            jarvis.pdf_report({**params, **invalid})

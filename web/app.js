@@ -321,6 +321,7 @@ by('expand').onclick=()=>screenBox.requestFullscreen()
 screenBox.ondblclick=()=>document.fullscreenElement?document.exitFullscreen():by('expand').click()
 viewer.onclose=()=>{clips++;activeClip=null;updateOverlay();player.pause();player.removeAttribute('src');player.load()}
 function watch(v,result){
+  by('reportNotes').value=''
   by('title').textContent=v.name
   timeline.max=v.duration
   timeline.value=result?.time??0
@@ -330,6 +331,7 @@ function watch(v,result){
   async function cut(){
     const token=++clips, t=+timeline.value
     by('download').hidden=true
+    by('report').disabled=true
     by('info').textContent='Preparing clip…'
     player.pause()
     activeClip=null
@@ -345,6 +347,8 @@ function watch(v,result){
         activeClip=clip
       }
       player.src=clip.url
+      by('report').disabled=false
+      by('report').onclick=()=>openReport(v,clip,t)
       Object.assign(by('download'),{href:clip.url,hidden:false,download:v.name+'-'+Math.floor(t)+'s.mp4'})
       by('info').textContent='Clip '+time(clip.start)+' – '+time(clip.end)+' · Selected frame at +'+(t-clip.start).toFixed(1)+'s'
       if(!hasOverlay){
@@ -357,6 +361,40 @@ function watch(v,result){
   }
   by('cut').onclick=timeline.onchange=cut
   cut()
+}
+function openReport(video,clip,selected){
+  player.pause()
+  const dialog=by('reportDialog'), save=by('saveReport'), status=by('reportStatus')
+  const moment=Math.max(clip.start,Math.min(clip.end,selected))
+  by('reportRange').textContent='Clip '+time(clip.start)+' – '+time(clip.end)+' · Selected moment '+time(moment)
+  status.textContent=''
+  const controller=new AbortController()
+  dialog.onclose=()=>controller.abort()
+  save.disabled=false
+  save.onclick=async()=>{
+    save.disabled=true
+    status.textContent='Preparing PDF…'
+    try{
+      const response=await fetch('/api/report',{
+        method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:video.id,start:clip.start,end:clip.end,moment,notes:by('reportNotes').value})
+      })
+      if(!response.ok)throw Error((await response.text()).slice(0,250))
+      const file=await response.blob()
+      if(controller.signal.aborted)return
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(file)
+      link.download='JARVIS-'+video.id+'-'+Math.floor(moment)+'s.pdf'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+      status.textContent='PDF ready. Check your browser downloads.'
+    }catch(e){
+      if(!controller.signal.aborted)status.textContent='PDF export failed. '+e.message
+    }finally{
+      if(!controller.signal.aborted)save.disabled=false
+    }
+  }
+  dialog.showModal()
 }
 const upload=by('upload'), drop=by('drop'), start=by('process'), stage=by('stage'), bar=$('progress')
 let files=[],busy=false

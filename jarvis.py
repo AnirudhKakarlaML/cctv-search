@@ -10,7 +10,7 @@ from pathlib import Path
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, Mount
 from starlette.staticfiles import StaticFiles
 
@@ -113,6 +113,12 @@ async def action(request):
                     raise ValueError("Unsupported format or sampling interval.")
                 return JSONResponse(await run_in_threadpool(process, file, interval, form["job"]))
         data = await request.json()
+        if op == "report":
+            content = await run_in_threadpool(pdf_report, data)
+            return Response(content, media_type="application/pdf", headers={
+                "Content-Disposition": 'attachment; filename="JARVIS-analysis.pdf"',
+                "Cache-Control": "no-store",
+            })
         if op == "search":
             return JSONResponse(await run_in_threadpool(search, data))
         if op == "remove":
@@ -167,6 +173,30 @@ def playback_frames(video_id, start, end):
         except (OSError, ValueError, KeyError, TypeError):
             pass  # Older recordings can still use their detector boxes.
     return list(samples.values())
+
+
+def pdf_report(data):
+    from cctv_search.report import build_report
+
+    notes = data.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > 400:
+        raise ValueError("Use up to 400 characters for notes.")
+    with lock:
+        video = next((v for v in db.list_videos() if v.id == data["id"]), None)
+        if not video:
+            raise ValueError("Recording unavailable")
+        start, end, moment = (float(data[k]) for k in ("start", "end", "moment"))
+        if not (0 <= start <= moment <= end <= video.duration and 0 < end-start <= 120.001):
+            raise ValueError("Choose a valid clip of up to 120 seconds.")
+        frames = [f for f in playback_frames(video.id, start, end)
+                  if 0 <= f["time"] <= end-start]
+        with sqlite3.connect(settings.db_path) as conn:
+            row = conn.execute("""
+                SELECT path FROM frames WHERE video_id=? AND timestamp BETWEEN ? AND ?
+                ORDER BY abs(timestamp-?), timestamp LIMIT 1
+            """, (video.id, start, end, moment)).fetchone()
+        return build_report(video, start, end, moment, frames,
+                            settings.data_dir / row[0] if row else None, notes)
 
 
 def clip(data):
