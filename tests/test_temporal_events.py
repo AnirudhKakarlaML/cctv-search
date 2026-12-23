@@ -156,3 +156,18 @@ def test_single_observation_has_no_transition_or_approach():
     assert detect_region_events(
         make_trajectory([(10, 50)]), make_camera(), [make_region()]
     ) == ()
+
+
+
+def test_detects_complete_crossing_between_two_outside_samples():
+    # A fast-moving object can cross a narrow region entirely between samples.
+    track = make_trajectory([(20, 50), (80, 50)], [0.0, 2.0])
+    events = detect_region_events(track, make_camera(), [make_region()])
+    assert [event.event_type for event in events] == ["entered", "exited"]
+    assert events[0].timestamp_seconds == pytest.approx(2.0 / 3.0)
+    assert events[1].timestamp_seconds == pytest.approx(4.0 / 3.0)
+
+
+def test_does_not_report_crossing_when_path_only_touches_polygon_corner():
+    track = make_trajectory([(20, 0), (40, 20)], [0.0, 1.0])
+    assert detect_region_events(track, make_camera(), [make_region()]) == ()
