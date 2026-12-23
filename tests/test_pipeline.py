@@ -144,7 +144,7 @@ def test_temporal_payload_persists_source_observations_windows_and_activities(
         def track(self, frames, on_progress=None):
             return tuple(
                 TrackItem(
-                    frame_index=frame.frame_index,
+                    frame_index=frame.index,
                     timestamp_seconds=frame.timestamp,
                     track_id=9,
                     class_name="person",
