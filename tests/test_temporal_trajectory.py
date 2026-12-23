@@ -83,14 +83,35 @@ def test_build_trajectories_rejects_invalid_camera_id(camera_id):
         build_trajectories([], camera_id=camera_id)
 
 
-def test_build_trajectories_rejects_class_changes_for_same_track():
+def test_build_trajectories_splits_track_when_class_changes():
     observations = [
         Observation(1, 1.0, 5, "person"),
         Observation(2, 2.0, 5, "car"),
+        Observation(3, 3.0, 5, "person"),
     ]
 
-    with pytest.raises(ValueError, match="inconsistent class names"):
-        build_trajectories(observations, camera_id="cam-1")
+    trajectories = build_trajectories(observations, camera_id="cam-1")
+
+    assert [item.track_id for item in trajectories] == [5, 5, 5]
+    assert [item.class_name for item in trajectories] == ["person", "car", "person"]
+    assert [item.start_seconds for item in trajectories] == [1.0, 2.0, 3.0]
+    assert [item.end_seconds for item in trajectories] == [1.0, 2.0, 3.0]
+
+
+def test_build_trajectories_keeps_same_class_observations_in_one_segment():
+    observations = [
+        Observation(1, 1.0, 5, "person"),
+        Observation(3, 3.0, 5, "person"),
+        Observation(2, 2.0, 5, "car"),
+    ]
+
+    trajectories = build_trajectories(observations, camera_id="cam-1")
+
+    assert [(item.class_name, item.start_seconds, item.end_seconds) for item in trajectories] == [
+        ("person", 1.0, 1.0),
+        ("car", 2.0, 2.0),
+        ("person", 3.0, 3.0),
+    ]
 
 
 @pytest.mark.parametrize("timestamp", [-1.0, float("nan"), float("inf")])

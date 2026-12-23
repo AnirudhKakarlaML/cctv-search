@@ -111,39 +111,40 @@ def build_trajectories(
     observations: Iterable[ObservationT],
     camera_id: str,
 ) -> tuple[Trajectory, ...]:
-    """Group observations by track ID and return stable, chronological trajectories.
+    """Group observations by track ID and split trajectories when the class changes.
 
     Observations may arrive interleaved across tracks. Each track's observations
-    are sorted by timestamp; a track ID must refer to one object class within
-    this camera's input batch. Camera identity is supplied by the caller because
-    the agreed TrackObservation contract is camera-agnostic.
+    are sorted by timestamp, then divided into chronological class-consistent
+    segments. A class change therefore starts a new trajectory rather than
+    aborting video ingestion or combining non-contiguous segments. Camera
+    identity is supplied by the caller because TrackObservation is camera-agnostic.
     """
     if not isinstance(camera_id, str) or not camera_id.strip():
         raise ValueError("camera_id must be a non-empty string.")
 
     grouped: dict[int, list[object]] = defaultdict(list)
-    class_names: dict[int, str] = {}
     for observation in observations:
         track_id = _read_track_id(observation)
-        class_name = _read_class_name(observation)
+        _read_class_name(observation)
         _read_timestamp(observation)
-        previous_class = class_names.setdefault(track_id, class_name)
-        if previous_class != class_name:
-            raise ValueError(
-                f"Track {track_id} has inconsistent class names: "
-                f"{previous_class!r} and {class_name!r}."
-            )
         grouped[track_id].append(observation)
 
     trajectories = []
     for track_id in sorted(grouped):
         ordered = sorted(grouped[track_id], key=_read_timestamp)
-        trajectories.append(
-            Trajectory(
-                camera_id=camera_id,
-                track_id=track_id,
-                class_name=class_names[track_id],
-                observations=tuple(ordered),
+        segments: list[list[object]] = []
+        for observation in ordered:
+            if not segments or _read_class_name(segments[-1][-1]) != _read_class_name(observation):
+                segments.append([])
+            segments[-1].append(observation)
+
+        for segment in segments:
+            trajectories.append(
+                Trajectory(
+                    camera_id=camera_id,
+                    track_id=track_id,
+                    class_name=_read_class_name(segment[0]),
+                    observations=tuple(segment),
+                )
             )
-        )
     return tuple(trajectories)
