@@ -1,11 +1,28 @@
 """YOLO object detection and per-video ByteTrack inference."""
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from statistics import median
 
 from ..models import Detection, ExtractedFrame, FrameDetections
 from ..temporal.observations import TrackObservation
 from ..tracking import ByteTrackAdapter
 from ..utils import pick_device, read_image, run_in_batches
+
+
+def _sampled_frame_rate(frames: Sequence[ExtractedFrame]) -> int:
+    """Estimate FPS from extracted samples for ByteTrack's lost-track clock.
+
+    The tracker receives sparse extracted frames, not native video frames.
+    Using its default 30 FPS makes its lost-track buffer much longer in
+    wall-clock time than intended. Calibrate the clock to the median sample
+    interval; one sample per second is the conservative minimum.
+    """
+    gaps = [
+        float(current.timestamp) - float(previous.timestamp)
+        for previous, current in zip(frames, frames[1:])
+        if float(current.timestamp) > float(previous.timestamp)
+    ]
+    return max(1, round(1.0 / median(gaps))) if gaps else 1
 
 
 class ObjectDetector:
@@ -49,7 +66,7 @@ class ObjectDetector:
 
         config = ROOT / "cfg" / "trackers" / "bytetrack.yaml"
         args = SimpleNamespace(**yaml.safe_load(config.read_text(encoding="utf-8")))
-        tracker = BYTETracker(args)
+        # Keep ByteTrack's association algorithm unchanged; correct only its time base.\n        tracker = BYTETracker(args, frame_rate=_sampled_frame_rate(frames))
         threshold = min(self.confidence, args.track_low_thresh)
         observations = []
 
