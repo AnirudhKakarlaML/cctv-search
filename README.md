@@ -2,6 +2,8 @@
 
 Find a moment in local video recordings using a plain-English description. JARVIS ranks frames, displays detected objects, and lets you play or export a clip around a match.
 
+[Setup](#start-on-windows) · [Tech stack](#tech-stack) · [Search flow](#how-a-search-works) · [Project map](#project-map) · [Local data](#local-data) · [Settings](#settings) · [Tests](#tests)
+
 ## Start on Windows
 
 1. Install Git and Python 3.12. Open a terminal where you want to store the project.
@@ -36,24 +38,93 @@ The default library is in `data/` inside the project when running Python directl
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, test and pull request workflow. Keep recordings, screenshots of footage, private settings and model files out of Git.
 
-## How it works
+## Tech stack
 
-```
-video -> ingestion -> detection  (YOLO11n)  -> SQLite     \
-                   -> embeddings (OpenCLIP) -> .npy files  -> search -> JARVIS
-```
+| Layer | Technology | Role in JARVIS |
+|---|---|---|
+| Browser interface | HTML5, CSS, vanilla JavaScript | Uploads, search, filters, themes, motion controls and clip playback. The browser draws object boxes with Canvas 2D. |
+| 3D graphics | Three.js r169, WebGL 2, GLSL | Renders the interactive lens, glass reflections and lighting. The bundled library works offline. |
+| Nova assistant | JavaScript, TF-IDF weighting and cosine similarity | Matches a question to example questions and returns a prepared answer or shortcut. Nova runs in the browser without an LLM or API key. |
+| Local web server | Python, Starlette, Uvicorn, python-multipart | Serves the web interface, accepts video uploads and exposes the search and clip API on port 8765. |
+| Video and image processing | OpenCV, Pillow | OpenCV decodes recordings and samples JPEG frames. Pillow loads images for OpenCLIP. |
+| Model runtime | PyTorch, torchvision | Runs inference on an available CUDA GPU or the CPU. The batch runner retries with smaller batches if CUDA runs out of memory. |
+| Object detection | Ultralytics YOLO11n | Predicts object classes, confidence scores and bounding boxes for each sampled frame. |
+| Text and image search | OpenCLIP (`open_clip_torch`), ViT-B/32 | Encodes images and text into the same vector space. The default model produces 512 values per vector. |
+| Index and ranking | SQLite, Python `sqlite3`, NumPy | SQLite stores metadata and detections. NumPy stores frame vectors and calculates cosine similarity. |
+| Clip export | FFmpeg via `imageio-ffmpeg` | Cuts a time range from the recording and encodes H.264 MP4 with AAC audio when audio is present. |
+| Alternate interface | Streamlit | Runs the older interface against the same Python pipeline. |
+| Setup and testing | Windows batch scripts, Python `venv`, pip, pytest | Creates the environment, installs dependencies and tests the pipeline with generated footage and fake models. |
 
-| Part | Folder | Main class | Input -> output |
-|---|---|---|---|
-| Frame extraction | `ingestion/` | `extract_frames` | video -> `ExtractedFrame` list |
-| 1. Detection | `detection/` | `ObjectDetector` | frames -> `FrameDetections` list |
-| 2. Embeddings | `embeddings/` | `ClipEmbedder` | images or text -> unit vectors (512 numbers) |
-| 3. Storage | `storage/` | `Database`, `VectorStore` | saves videos, frames, detections, vectors |
-| 3. Search | `search/` | `SearchEngine` | query vector -> ranked `SearchResult` list |
-| 4. Integration | `pipeline.py`, `clips.py`, `jarvis.py`, `web/` | `Pipeline` | connects everything, plus the interface |
+See [requirements.txt](requirements.txt) for runtime packages and [requirements-dev.txt](requirements-dev.txt) for test dependencies. The web interface runs directly from the files in [web/](web/), with no Node.js build step.
 
-The pipeline modules are in `src/cctv_search/`. The local server is in `jarvis.py` and the browser interface is in `web/`. The types passed between parts are in `models.py`. Any
-part can be replaced as long as it returns the same types.
+## How a search works
+
+Suppose you search for **“a person carrying a red backpack”**.
+
+1. **Index the recording.** OpenCV samples frames at your chosen interval. YOLO records objects in each frame, and OpenCLIP converts each frame into a vector. JARVIS saves the results locally so later searches can reuse them.
+2. **Filter the candidates.** If you select a recording and require both `person` and `backpack`, SQLite returns only frames from that recording where YOLO detected both. Leave object filters empty if detections are missing.
+3. **Rank the frames.** OpenCLIP encodes your description. NumPy compares it with candidate frame vectors and sorts the results by cosine similarity. The minimum gap suppresses nearby matches from the same recording.
+4. **Review the evidence.** Select a timestamp, adjust the seconds before and after it, then preview or download the clip. A high similarity score indicates a closer match to your words. Verify the actual event in the video.
+
+**Search and Ask Nova serve different purposes.** Type a scene description into Search to find frames. Ask Nova a question like “How do I export a clip?” for instructions. Nova can report the current recording and frame counts. It does not inspect the video itself.
+
+## Project map
+
+### Website and assistant
+
+| File | What to edit here |
+|---|---|
+| [web/index.html](web/index.html) | Page structure, navigation, search field, upload dialog, filters, clip viewer and Nova panel. |
+| [web/style.css](web/style.css) | Light and dark themes, responsive layouts, transitions, and reduced-motion styles. |
+| [web/app.js](web/app.js) | Upload progress, API calls, search results, library, history, detection overlays and clip controls. |
+| [web/lens.js](web/lens.js) | 3D lens geometry, shaders, assembly animation and pointer interaction. |
+| [web/nova-model.js](web/nova-model.js) | Nova’s example questions, matching logic, answers and follow-up rules. Start here to teach Nova a new topic. |
+| [web/nova.js](web/nova.js) | Chat messages, suggested questions and buttons that open JARVIS controls. |
+| [web/nova.css](web/nova.css) | Chat layout, floating launcher, message bubbles and animations. |
+| [web/lens.png](web/lens.png) and [web/camera.png](web/camera.png) | Lens fallback image and earlier camera artwork. |
+| [web/three.js](web/three.js) and [license](web/three-LICENSE.txt) | Bundled Three.js dependency and its license. Make scene changes in `lens.js`. |
+
+### Python backend
+
+The main entry point is [jarvis.py](jarvis.py). It starts the local server and connects browser requests to [src/cctv_search/](src/cctv_search/).
+
+| Path inside `src/cctv_search/` | Responsibility |
+|---|---|
+| [pipeline.py](src/cctv_search/pipeline.py) | Coordinates uploads, indexing, progress updates, model loading, search and removal. |
+| [ingestion/extractor.py](src/cctv_search/ingestion/extractor.py) | Reads video metadata and saves sampled frames with timestamps. |
+| [detection/detector.py](src/cctv_search/detection/detector.py) | Runs YOLO in batches and returns detections for each frame. |
+| [embeddings/embedder.py](src/cctv_search/embeddings/embedder.py) | Loads OpenCLIP and creates normalized vectors for images and text. |
+| [storage/database.py](src/cctv_search/storage/database.py) | Defines the SQLite schema and queries videos, frames, timestamps and detected objects. |
+| [storage/vectors.py](src/cctv_search/storage/vectors.py) | Reads, writes and deletes one NumPy vector matrix per recording. |
+| [search/engine.py](src/cctv_search/search/engine.py) | Scores candidates, applies the minimum time gap and returns the best matches. |
+| [clips.py](src/cctv_search/clips.py) | Runs FFmpeg and caches exported clips. |
+| [models.py](src/cctv_search/models.py) | Defines the shared data types for frames, detections and search results. |
+| [config.py](src/cctv_search/config.py) | Sets model names, batch sizes, confidence thresholds and storage paths. |
+| [utils.py](src/cctv_search/utils.py) | Handles image files, device selection, batch retries and timestamp formatting. |
+
+### Launchers, tests and collaboration
+
+| Path | Purpose |
+|---|---|
+| [setup.bat](setup.bat) | One-time Windows setup. Checks Python, selects the PyTorch build, installs packages and runs tests. |
+| [run.bat](run.bat) | Starts the main JARVIS interface using the Windows virtual environment. |
+| [run-streamlit.bat](run-streamlit.bat), [app.py](app.py), [.streamlit/config.toml](.streamlit/config.toml) | Launcher, application and settings for the older Streamlit interface. |
+| [tests/](tests/) and [pytest.ini](pytest.ini) | Tests for extraction, detection, embeddings, storage, ranking and the full Python pipeline. [conftest.py](tests/conftest.py) generates the test media. |
+| [.gitignore](.gitignore) and [.gitattributes](.gitattributes) | Exclude local data and set Git file handling and line endings. |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Branch, test and pull request instructions for teammates. |
+
+## Local data
+
+The Windows launchers default to `%LOCALAPPDATA%\cctv-search\data`. Running Python directly defaults to `data/` in the repository. Set `CCTV_DATA_DIR` to override either location. These files stay on the machine that processed the videos.
+
+| Generated path | Contents |
+|---|---|
+| `videos/` | Local copies of uploaded recordings. |
+| `frames/` | Sampled JPEGs used for previews and indexing. |
+| `index.db` | SQLite database linking recordings, timestamps, detections and vector rows. |
+| `embeddings/` | One `.npy` matrix per recording. |
+| `models/` | Downloaded YOLO and OpenCLIP weights and model cache. |
+| `clips/` | MP4 clips generated for playback or download. |
 
 ## Use it from Python
 
@@ -70,11 +141,14 @@ for result in pipeline.search("a red car", top_k=5):
 
 ## Settings
 
-Set these as environment variables. The full list is in `config.py`.
+Set environment variables before starting the app. Defaults are defined in [config.py](src/cctv_search/config.py).
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `CCTV_DATA_DIR` | `data/` (`run.bat` changes it, see above) | where everything is stored |
+| `CCTV_YOLO_MODEL` | `yolo11n.pt` | YOLO model file |
+| `CCTV_CLIP_MODEL` | `ViT-B-32` | OpenCLIP architecture |
+| `CCTV_CLIP_PRETRAINED` | `laion2b_s34b_b79k` | Pretrained weight tag or local weights path |
 | `CCTV_DETECTION_CONFIDENCE` | `0.35` | lower finds more objects, with more mistakes |
 | `CCTV_DETECTION_BATCH` | `16` | halved automatically if the GPU runs out of memory |
 | `CCTV_EMBEDDING_BATCH` | `32` | same |
@@ -83,7 +157,21 @@ If you change the CLIP model, process your videos again.
 
 ## Tests
 
-`python -m pytest`. They use fake models, so they need no downloads and take a few seconds.
+Run these commands from the repository root after setup. The Python tests use generated media and fake models, so they don’t download model weights.
+
+**Windows PowerShell**
+
+```powershell
+& "$env:LOCALAPPDATA\cctv-search\venv\Scripts\python.exe" -m pytest -q
+```
+
+**macOS or Linux** with the virtual environment active
+
+```sh
+python -m pytest -q
+```
+
+For frontend changes, also check both themes, ask Nova how to upload a video, run a search and preview a clip.
 
 ## Known limits
 
