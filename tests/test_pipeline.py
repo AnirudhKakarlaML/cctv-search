@@ -122,3 +122,51 @@ def test_an_abandoned_run_does_not_break_a_second_run_of_the_same_video(tmp_path
     second.join(20)
     assert list(errors) == ["first"]
     assert pipeline.search("anything", top_k=1)[0].frame_path.exists()
+
+
+
+def test_temporal_payload_persists_source_observations_windows_and_activities(
+    pipeline, sample_video
+):
+    from dataclasses import dataclass
+    import json
+
+    @dataclass(frozen=True)
+    class TrackItem:
+        frame_index: int
+        timestamp_seconds: float
+        track_id: int
+        class_name: str
+        confidence: float
+        bbox: tuple[float, float, float, float]
+
+    class TrackingDetector(FakeDetector):
+        def track(self, frames, on_progress=None):
+            return tuple(
+                TrackItem(
+                    frame_index=frame.frame_index,
+                    timestamp_seconds=frame.timestamp,
+                    track_id=9,
+                    class_name="person",
+                    confidence=0.9,
+                    bbox=(float(i * 10), 0.0, float(i * 10 + 10), 10.0),
+                )
+                for i, frame in enumerate(frames)
+            )
+
+    tracked_pipeline = Pipeline(
+        pipeline.settings, TrackingDetector(), FakeEmbedder()
+    )
+    video_id = tracked_pipeline.process_video(
+        io.BytesIO(sample_video.read_bytes()), "tracked.avi", interval=1.0
+    )
+    payload = json.loads(
+        (tracked_pipeline.settings.temporal_dir / f"{video_id}.json").read_text()
+    )
+    assert payload["schema_version"] == 2
+    assert len(payload["observations"]) == 5
+    assert payload["observations"][0]["source_pass"] == "coarse"
+    assert payload["windows"]
+    assert payload["windows"][0]["observation_refs"]
+    assert any(item["activity_type"] == "moving" for item in payload["activities"])
+    assert payload["activities"][0]["evidence_refs"]
