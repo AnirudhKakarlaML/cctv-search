@@ -15,6 +15,7 @@ from .ingestion import extract_frames
 from .models import SearchResult
 from .search import SearchEngine
 from .storage import Database, VectorStore
+from .temporal.activity import build_activity_intervals, observation_id
 from .temporal import (
     Camera, Region, analyse_trajectory, build_trajectories,
     detect_region_events, iter_sliding_windows,
@@ -91,7 +92,8 @@ class Pipeline:
 
             resolved_camera_id = camera_id or (camera.camera_id if camera else video_id)
             trajectories = build_trajectories(observations, resolved_camera_id)
-            window_count = sum(1 for _ in iter_sliding_windows(observations))
+            windows = tuple(iter_sliding_windows(observations))
+            activities = build_activity_intervals(trajectories)
             motion = [analyse_trajectory(item) for item in trajectories]
             events = ()
             if camera is not None:
@@ -105,9 +107,33 @@ class Pipeline:
                     for event in detect_region_events(trajectory, camera, regions)
                 )
             temporal_payload = {
+                "schema_version": 2,
                 "camera_id": resolved_camera_id,
-                "window_count": window_count,
+                "window_count": len(windows),
                 "track_observation_count": len(observations),
+                "observations": [
+                    {
+                        "observation_id": observation_id(item),
+                        "frame_index": item.frame_index,
+                        "timestamp_seconds": item.timestamp_seconds,
+                        "track_id": item.track_id,
+                        "class_name": item.class_name,
+                        "confidence": item.confidence,
+                        "bbox": list(item.bbox),
+                        "source_pass": "coarse",
+                    }
+                    for item in observations
+                ],
+                "windows": [
+                    {
+                        "window_index": window.index,
+                        "start_seconds": window.start_seconds,
+                        "end_seconds": window.end_seconds,
+                        "observation_refs": [observation_id(item) for item in window.observations],
+                    }
+                    for window in windows
+                ],
+                "activities": [item.to_dict() for item in activities],
                 "trajectories": [
                     {
                         "track_id": trajectory.track_id,
