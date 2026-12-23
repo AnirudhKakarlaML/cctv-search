@@ -46,4 +46,27 @@
 <input id="timeline" type="range" min="0" step=".1" aria-label="Choose moment">
 <div class="row"><output id="moment"></output><label>Before (s) <input id="before" type="number" min="0" max="60" value="5"></label><label>After (s) <input id="after" type="number" min="1" max="60" value="10"></label>
 <button id="cut">Update clip</button><a id="download" class="accent" download>Download</a></div></dialog>
+<link rel="stylesheet" href="/nova.css?v=2">
+<script type="module" src="/nova.js"></script>
+<button id="nova-launch" aria-haspopup="dialog" aria-expanded="false" aria-controls="nova"><span class="nova-gem" aria-hidden="true">✦</span> Ask Nova</button>
+<dialog id="nova" aria-labelledby="nova-title">
+  <div class="nova-top">
+    <span class="nova-gem" aria-hidden="true">✦</span>
+    <div><h2 id="nova-title">Nova</h2><small>JARVIS · Local assistant</small></div>
+    <button class="nova-clear" title="Clear conversation">Clear</button>
+    <button class="nova-close" aria-label="Close Nova">×</button>
+  </div>
+  <div role="log" aria-label="Conversation" aria-live="polite"></div>
+  <div class="nova-prompts">
+    <button>How do I upload a video?</button>
+    <button>How do I use filters?</button>
+    <button>How do I save a clip?</button>
+    <button>How many videos do I have?</button>
+  </div>
+  <form>
+    <input autofocus required maxlength="400" autocomplete="off" aria-label="Ask Nova a question" placeholder="Ask about JARVIS…">
+    <button class="accent" aria-label="Send question">↑</button>
+  </form>
+  <small class="nova-note">Local help only · Chat clears on refresh</small>
+</dialog>
 </body></html>

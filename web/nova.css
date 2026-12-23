@@ -1,0 +1,28 @@
+#nova-launch{position:fixed;z-index:45;bottom:20px;right:clamp(14px,2vw,36px);display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--paper);border:1px solid var(--line);border-radius:40px;padding:8px 18px 8px 9px;box-shadow:0 7px 24px #02072833;font-size:15px;font-weight:650;animation:appear .5s .2s both}
+#nova-launch:hover{translate:0 -4px;box-shadow:0 10px 30px var(--glow)}
+.nova-gem{width:33px;height:33px;display:grid;place-items:center;border-radius:50%;font-size:24px;background:radial-gradient(circle at 25% 22%,#8decff,#4347ff 44%,#371285 90%);color:white;box-shadow:inset 0 1px 4px #fff9;animation:novaFloat 5s infinite alternate ease-in-out}
+@keyframes novaFloat{to{transform:rotate(28deg);filter:hue-rotate(30deg)}}
+#nova[open]{position:fixed;inset:auto clamp(12px,2vw,36px) 16px auto;margin:0;padding:0;display:flex;flex-direction:column;width:min(390px,calc(100vw - 24px));height:min(530px,calc(100dvh - 32px));max-height:none;max-width:none;overflow:hidden;border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 90px #0004;transform-origin:bottom right}
+#nova::backdrop{background:#090d221c;backdrop-filter:none}
+.nova-top{display:flex;align-items:center;gap:10px;padding:16px 15px;border-bottom:1px solid var(--line);background:linear-gradient(115deg,var(--wash),transparent)}
+#nova h2{margin:0;font-size:21px;letter-spacing:-.04em}
+#nova small{font-size:12px;color:var(--muted)}
+.nova-clear{margin-left:auto;padding:7px;font-size:13px}
+.nova-close{padding:4px;font-size:24px}
+#nova [role=log]{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px}
+.nova-bubble{width:fit-content;max-width:93%;padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.48;animation:appear .28s both}
+.nova-bubble+.nova-bubble{margin-top:12px}
+.nova-bubble.reply{border-radius:17px 17px 17px 4px;background:var(--wash)}
+.nova-bubble.mine{margin-left:auto;border-radius:17px 17px 4px 17px;background:var(--lav);color:var(--accentText)}
+.nova-bubble button{display:block;color:var(--lav);font-weight:600;padding:9px 0 0;font-size:14px}
+.nova-prompts{display:flex;gap:6px;flex-wrap:wrap;margin:0 16px 16px}
+.nova-prompts button{font-size:13px;text-align:left;border:1px solid var(--line);border-radius:18px;padding:8px 11px}
+.nova-prompts button:hover{background:var(--wash);border-color:var(--lav)}
+#nova form{width:auto;margin:0 14px;gap:5px;border:1px solid var(--line);padding:7px 7px 7px 12px;border-radius:16px}
+#nova form:focus-within{border-color:var(--lav)}
+#nova input{flex:1;min-width:0;outline:none;font-size:16px}
+#nova form button{font-size:23px;border-radius:11px;padding:4px 11px}
+.nova-note{text-align:center;padding:10px}
+#content{padding-bottom:86px}
+@media(max-height:500px){.nova-prompts{max-height:65px;overflow:auto}.nova-top{padding:7px 12px}.nova-note{display:none}#nova form{margin-bottom:10px}}
+@media(max-width:700px){#nova-launch{bottom:12px;padding:6px 12px 6px 6px;font-size:14px}}
