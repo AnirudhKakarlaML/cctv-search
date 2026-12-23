@@ -1,0 +1,371 @@
+'use strict'
+const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)]
+const by = id => document.getElementById(id)
+function node(tag, parent, text='', cls=''){
+  const el=document.createElement(tag)
+  el.textContent=text
+  el.className=cls
+  parent.append(el)
+  return el
+}
+const grid=by('grid'), msg=by('message'), query=by('query'), more=by('more')
+let videos=[], page=0, generation=0, boxes=true, historyList=[], clips=0
+const root=document.documentElement
+const motion={get matches(){return root.dataset.motion==='off'}}
+const themeButton=by('theme'), motionButton=by('motion')
+function save(key,value){
+  try{localStorage.setItem('jarvis-'+key,value)}catch{}
+}
+function syncControls(){
+  const dark=root.dataset.theme==='dark'
+  themeButton.title=dark?'Switch to light mode':'Switch to dark mode'
+  themeButton.setAttribute('aria-label',themeButton.title)
+  motionButton.title=motion.matches?'Play motion':'Pause motion'
+  motionButton.setAttribute('aria-label',motionButton.title)
+}
+syncControls()
+themeButton.onclick=()=>{
+  const rect=themeButton.getBoundingClientRect()
+  root.style.setProperty('--cx',rect.left+rect.width/2+'px')
+  root.style.setProperty('--cy',rect.top+rect.height/2+'px')
+  function swap(){
+    root.dataset.theme=root.dataset.theme==='light'?'dark':'light'
+    save('theme',root.dataset.theme)
+    syncControls()
+    window.dispatchEvent(new Event('jarvis-theme'))
+  }
+  if(!motion.matches){
+    const wave=document.createElement('div')
+    wave.className='themeWave'
+    wave.style.backgroundColor=getComputedStyle(document.body).backgroundColor
+    document.body.append(wave)
+    wave.animate([{clipPath:'circle(150vmax at var(--cx) var(--cy))',opacity:.58},{clipPath:'circle(0px at var(--cx) var(--cy))',opacity:0}],{duration:580,easing:'ease-out'}).finished.finally(()=>wave.remove())
+    themeButton.querySelector('svg').animate([{rotate:'-150deg',scale:.45},{rotate:'0deg',scale:1}],{duration:480})
+  }
+  swap()
+}
+function setMotion(off){
+  root.dataset.motion=off?'off':'on'
+  syncControls()
+  window.dispatchEvent(new Event('jarvis-motion'))
+  if(off){
+    document.getAnimations().forEach(a=>{if(a.id==='jarvis')a.cancel()})
+    by('go').style.transform=''
+  }
+}
+motionButton.onclick=()=>{setMotion(!motion.matches);save('motion',root.dataset.motion)}
+matchMedia('(prefers-reduced-motion: reduce)').onchange=e=>setMotion(e.matches)
+function animateUI(el,keyframes,duration,delay=0){
+  if(!motion.matches) el.animate(keyframes,{id:'jarvis',duration,delay,easing:'cubic-bezier(.18,.8,.22,1)',fill:'backwards'})
+}
+const nav=$('nav')
+function positionNav(){
+  const active=nav.querySelector('.active')
+  nav.style.setProperty('--start',active.offsetLeft+'px')
+  nav.style.setProperty('--width',active.offsetWidth+'px')
+}
+new ResizeObserver(positionNav).observe(nav)
+function sectionMotion(){
+  positionNav()
+  animateUI(by('content'),[{opacity:.2,translate:'0 16px'},{opacity:1,translate:'0 0'}],420)
+}
+document.addEventListener('pointerdown',event=>{
+  const b=event.target.closest('button:not(:disabled),a.accent')
+  if(b)animateUI(b,[{scale:1},{scale:.94,offset:.23},{scale:1}],270)
+})
+by('hero').addEventListener('pointermove',e=>{
+  if(motion.matches||e.pointerType!=='mouse')return
+  const art=$('.art'),rect=art.getBoundingClientRect()
+  art.style.setProperty('--x',Math.min(85,Math.max(15,(e.clientX-rect.left)/rect.width*100))+'%')
+  art.style.setProperty('--y',Math.min(80,Math.max(20,(e.clientY-rect.top)/rect.height*100))+'%')
+})
+new MutationObserver(records=>{
+  for(const record of records)for(const item of record.addedNodes){
+    if(item.nodeType!==1)continue
+    const delay=Math.min(8,Array.prototype.indexOf.call(grid.children,item))*48
+    animateUI(item,[{opacity:0,translate:'0 22px',rotate:'x -10deg'},{opacity:1,translate:'0 0',rotate:'x 0deg'}],500,delay)
+    item.querySelectorAll('.cells button').forEach((b,i)=>animateUI(b,[{clipPath:'inset(100% 0 0 0)'},{clipPath:'inset(0 0 0 0)'}],510,delay+i*48))
+  }
+}).observe(grid,{childList:true})
+
+for(let i=0;i<8;i++) by('iris').innerHTML+='<use href="#blade" transform="rotate('+i*45+' 20 20)"/>'
+async function request(url,body){
+  const r=await fetch(url,body?{method:'POST',body:body instanceof FormData?body:JSON.stringify(body)}:{})
+  if(!r.ok) throw Error((await r.text()).slice(0,400))
+  return r.json()
+}
+function time(t){
+  return [Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t%60)].map(x=>String(x).padStart(2,'0')).join(':')
+}
+function checked(id){return all('#'+id+' :checked').map(input=>input.value)}
+function options(id,values){
+  const old=checked(id), target=by(id)
+  target.replaceChildren()
+  for(const [value,name] of values){
+    const label=node('label',target)
+    Object.assign(node('input',label),{type:'checkbox',value,checked:old.includes(value)})
+    label.append(name)
+  }
+  if(!values.length) target.textContent='None available'
+}
+async function refresh(){
+  const data=await request('/library')
+  videos=data.videos
+  options('sources',videos.map(v=>[v.id,v.name]))
+  options('classes',data.classes.map(x=>[x,x]))
+  show(page)
+}
+function show(p){
+  by('content').classList.toggle('sheets',p===0&&videos.length>0)
+  generation++
+  by('content').classList.remove('pending')
+  page=p
+  all('nav button').forEach((b,i)=>b.classList.toggle('active',i===p))
+  by('hero').hidden=p!==0
+  sectionMotion()
+  grid.replaceChildren()
+  msg.textContent=''
+  by('heading').textContent=['Recent footage','Library','Search history'][p]
+  more.hidden=p===1
+  more.textContent=p===0?'View all ↗':'Clear history'
+  more.onclick=()=>{if(p===0)show(1);else{historyList=[];show(2)}}
+  if(p===2){
+    msg.textContent=historyList.length?'This session only. Select a query to search again.':'No searches in this session.'
+    for(const q of historyList) node('button',grid,q+'  ↗','entry').onclick=()=>{show(0);run(q)}
+    return
+  }
+  if(!videos.length) node('button',grid,'＋ Add your first recording','entry').onclick=()=>by('add').click()
+  if(p===0){
+    if(videos.length===1 && videos[0].count>=18){
+      for(let i=0;i<3;i++) sheet(videos[0],i,3)
+    }else videos.slice(0,3).forEach((v,i)=>sheet(v,i,1))
+  }else videos.forEach(v=>card(v))
+}
+all('nav button').forEach((btn,i)=>btn.onclick=()=>show(i))
+function card(v,result){
+  const a=node('article',grid), b=node('button',a,'','card')
+  const src=i=>'/frame/'+v.id+'/'+i
+  const index=result?.index??Math.floor(v.count*.25)
+  const img=node('img',b)
+  img.alt='Open '+v.name
+  img.loading='lazy'
+  img.src=src(index)
+  if(result){img.style.objectFit="contain"}
+  if(result && boxes){
+    const paint=()=>{
+      const c=node('canvas',b),ctx=c.getContext('2d')
+      c.width=img.naturalWidth;c.height=img.naturalHeight
+      img.hidden=true
+      ctx.drawImage(img,0,0)
+      ctx.strokeStyle='#9effec';ctx.lineWidth=Math.max(2,c.width/320)
+      for(const d of result.objects){
+        const [x,y,r,s]=d.box
+        ctx.strokeRect(x,y,r-x,s-y)
+      }
+    }
+    if(img.complete&&img.naturalWidth)paint()
+    else img.onload=paint
+  }
+  node('b',b,v.name)
+  node('time',b,time(result?.time??v.duration))
+  b.onclick=()=>watch(v,result)
+  if(result){
+    node('small',a,'Similarity '+result.score.toFixed(3)+' · '+([...new Set(result.objects.map(d=>d.name))].join(', ')||'No detected objects'))
+  }else{
+    let timer
+    b.onmouseenter=()=>{
+      if(motion.matches||v.count<2)return
+      let i=index
+      timer=setInterval(()=>{
+        if(motion.matches||!b.isConnected)return clearInterval(timer)
+        if(img.complete) img.src=src(i=(i+1)%v.count)
+      },340)
+    }
+    b.onmouseleave=()=>{clearInterval(timer);img.src=src(index)}
+    if(page===1){
+      const row=node('div',a,'','row')
+      node('small',row,v.size+' · '+v.count+' frames')
+      node('button',row,'Remove').onclick=async()=>{
+        if(confirm('Remove '+v.name+' and its index? Your original file stays untouched.')){
+          try{await request('/api/remove',{id:v.id});await refresh()}catch(e){msg.textContent=e.message}
+        }
+      }
+    }
+  }
+}
+function run(text){query.value=text;by('search').requestSubmit()}
+all('#suggest button').forEach(btn=>btn.onclick=()=>run(btn.textContent))
+by('filter').onclick=()=>by('filters').showModal()
+by('reset').onclick=()=>{
+  all('#filters input[type=checkbox]').forEach(i=>i.checked=false)
+  by('limit').value=9;by('gap').value=3
+}
+by('apply').onclick=()=>by('filters').close()
+by('filters').onclose=()=>by('filter').classList.toggle('enabled',!!$('#filters :checked')||by('limit').value!=9||by('gap').value!=3)
+by('search').onsubmit=async e=>{
+  e.preventDefault()
+  const q=query.value.trim()
+  if(!q)return
+  if(!videos.length)return by('add').click()
+  by('content').classList.remove('sheets')
+  const token=++generation
+  grid.replaceChildren()
+  by('heading').textContent='Searching footage…'
+  by('content').classList.add('pending')
+  more.hidden=true
+  msg.textContent='The first search may take a moment while the model loads.'
+  try{
+    const hits=await request('/api/search',{query:q,limit:by('limit').value||9,gap:by('gap').value||0,videos:checked('sources'),objects:checked('classes')})
+    if(token!==generation)return
+    historyList=[q,...historyList.filter(x=>x!==q)].slice(0,30)
+    by('heading').textContent='Closest matches for “'+q+'”'
+    msg.textContent=hits.length?'Similarity ranks frames relative to each other. Verify matches in the video.':'No matching frames. Try relaxing your filters.'
+    more.hidden=!hits.length
+    function draw(){
+      more.textContent=boxes?'Hide objects':'Show objects'
+      grid.replaceChildren()
+      for(const r of hits){
+        const video=videos.find(v=>v.id===r.id)
+        if(video)card(video,r)
+      }
+    }
+    more.onclick=()=>{boxes=!boxes;draw()}
+    draw()
+    by('content').scrollIntoView({behavior:motion.matches?'instant':'smooth'})
+  }catch(error){if(token===generation){by('heading').textContent='Search failed';msg.textContent=error.message}}
+  finally{if(token===generation)by('content').classList.remove('pending')}
+}
+all('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+const viewer=by('viewer'), player=$('video'), timeline=by('timeline')
+viewer.onclose=()=>{clips++;player.pause();player.removeAttribute('src');player.load()}
+function watch(v,result){
+  by('title').textContent=v.name
+  timeline.max=v.duration
+  timeline.value=result?.time??0
+  timeline.oninput=()=>by('moment').textContent=time(+timeline.value)
+  timeline.oninput()
+  viewer.showModal()
+  async function cut(){
+    const token=++clips, t=+timeline.value
+    by('download').hidden=true
+    by('info').textContent='Preparing clip…'
+    player.pause()
+    try{
+      const clip=await request('/api/clip',{id:v.id,time:t,before:by('before').value,after:by('after').value})
+      if(token!==clips)return
+      player.src=clip.url
+      Object.assign(by('download'),{href:clip.url,hidden:false,download:v.name+'-'+Math.floor(t)+'s.mp4'})
+      by('info').textContent='Clip '+time(clip.start)+' – '+time(clip.end)+' · Selected frame at +'+(t-clip.start).toFixed(1)+'s'
+      if(result?.objects&&Math.abs(result.time-t)<.1) by('info').textContent+='  '+result.objects.map(d=>d.name+' '+Math.round(d.score*100)+'%').join(', ')
+    }catch(e){if(token===clips)by('info').textContent=e.message}
+  }
+  by('cut').onclick=timeline.onchange=cut
+  cut()
+}
+const upload=by('upload'), drop=by('drop'), start=by('process'), stage=by('stage'), bar=$('progress')
+let files=[],busy=false
+by('add').onclick=()=>upload.showModal()
+function choose(list){
+  if(busy)return
+  files=Array.from(list)
+  by('queue').textContent=files.map(f=>f.name).join('\n')
+  start.disabled=!files.length
+}
+by('files').onchange=e=>choose(e.target.files)
+drop.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();by('files').click()}}
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')}
+drop.ondragleave=()=>drop.classList.remove('over')
+drop.ondrop=e=>{e.preventDefault();drop.ondragleave();choose(e.dataTransfer.files)}
+start.onclick=async()=>{
+  busy=true;start.disabled=true;bar.hidden=false
+  by('add').textContent='Indexing…'
+  const errors=[]
+  for(const file of files){
+    const job=crypto.randomUUID(), data=new FormData()
+    data.append('file',file);data.append('job',job);data.append('interval',by('interval').value)
+    stage.textContent='Uploading '+file.name
+    bar.removeAttribute('value')
+    let active=true
+    const timer=setInterval(async()=>{
+      try{
+        const p=await request('/progress/'+job)
+        if(p&&active){stage.textContent=file.name+' · '+p.stage+' '+Math.round(p.value*100)+'%';bar.value=p.value}
+      }catch{}
+    },450)
+    try{await request('/api/upload',data)}catch(e){errors.push(file.name+' · '+e.message)}
+    finally{active=false;clearInterval(timer)}
+  }
+  busy=false;bar.hidden=true;choose([]);by('files').value=''
+  by('add').textContent='＋ Add footage'
+  try{await refresh()}catch(e){errors.push(e.message)}
+  stage.textContent=errors.join('\n')||'Indexing complete. Your footage is ready to search.'
+  if(!errors.length)upload.close()
+  else if(!upload.open)upload.showModal()
+}
+refresh().catch(e=>msg.textContent='Library unavailable. '+e.message)
+
+// Show three chapters of a single recording, or one contact sheet per recording.
+function sheet(v,i,parts){
+  const part=parts===1?0:i
+  const first=Math.floor(v.count*part/parts), last=Math.floor(v.count*(part+1)/parts)
+  const wrap=node('article',grid,'','sheet')
+  const header=node('div',wrap,'','sheetHead')
+  node('strong',header,String(i+1).padStart(2,'0'))
+  const title=node('button',header,v.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' '))
+  title.title=v.name
+  const end=node('time',header,time(v.duration))
+  title.onclick=()=>watch(v,{time:v.duration*part/parts})
+  const cells=node('div',wrap,'','cells')
+  const count=Math.min(6,last-first)
+  for(let j=0;j<count;j++){
+    const index=first+Math.round(j*(last-first-1)/Math.max(1,count-1))
+    const tile=node('button',cells)
+    const image=node('img',tile)
+    image.alt=''
+    const stamp=node('time',tile,'…')
+    let t=index*v.duration/v.count
+    function setTime(){
+      stamp.textContent=time(t)
+      tile.setAttribute('aria-label','Play '+v.name+' at '+time(t))
+      if(j===0)title.onclick=()=>watch(v,{time:t})
+      if(j===count-1&&part<parts-1)end.textContent=time(t)
+    }
+    setTime()
+    tile.onclick=()=>watch(v,{time:t})
+    fetch('/frame/'+v.id+'/'+index).then(async r=>{
+      if(!r.ok)throw Error()
+      t=Number(r.headers.get('X-Time')??t)
+      setTime()
+      const blob=await r.blob()
+      if(!tile.isConnected)return
+      image.onload=image.onerror=()=>URL.revokeObjectURL(image.src)
+      image.src=URL.createObjectURL(blob)
+    }).catch(()=>stamp.textContent='Open clip')
+  }
+}
+const go=by('go')
+go.onpointermove=e=>{
+  if(motion.matches||e.pointerType!=='mouse')return
+  const b=go.getBoundingClientRect()
+  go.style.transform='translate('+((e.clientX-b.left-b.width/2)*.22)+'px,'+((e.clientY-b.top-b.height/2)*.22)+'px)'
+}
+go.onpointerleave=()=>go.style.transform=''
+let raised
+grid.addEventListener('pointermove',e=>{
+  if(motion.matches||e.pointerType!=='mouse')return
+  const el=e.target.closest('.cells button,.card')
+  if(!el)return
+  raised=el
+  const b=el.getBoundingClientRect()
+  const x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height
+  el.style.setProperty('--rx',(0.5-y)*16+'deg')
+  el.style.setProperty('--ry',(x-.5)*16+'deg')
+  el.style.setProperty('--sx',x*100+'%')
+  el.style.setProperty('--sy',y*100+'%')
+})
+grid.addEventListener('pointerout',e=>{
+  if(raised&&!raised.contains(e.relatedTarget)){
+    for(const name of ['--rx','--ry','--sx','--sy'])raised.style.removeProperty(name)
+    raised=null
+  }
+})

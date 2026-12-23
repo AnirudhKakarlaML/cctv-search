@@ -1,0 +1,165 @@
+"""Local JARVIS interface for the existing CCTV pipeline."""
+import os
+import sqlite3
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
+from starlette.routing import Route, Mount
+from starlette.staticfiles import StaticFiles
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+from cctv_search.pipeline import Pipeline
+from cctv_search.clips import make_clip
+
+pipeline = Pipeline()
+db = pipeline.database
+settings = pipeline.settings
+if any(settings.models_dir.glob("models--*/snapshots/*/*.bin")) or any(
+        settings.models_dir.glob("models--*/snapshots/*/*.safetensors")):
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
+lock = threading.Lock()
+progress = {}
+PORT = 8765
+HOST = f"127.0.0.1:{PORT}"
+
+
+def frame_rows(video, index):
+    with sqlite3.connect(settings.db_path) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            "SELECT id, path, timestamp FROM frames WHERE video_id=? AND embedding_row=?",
+            (video, index)).fetchone()
+
+
+def library(request):
+    videos = [{"id": v.id, "name": v.name, "duration": v.duration,
+               "count": v.frame_count, "size": f"{v.width} × {v.height}"}
+              for v in db.list_videos()]
+    return JSONResponse(dict(videos=videos, classes=db.list_classes()))
+
+
+def frame(request):
+    row = frame_rows(**request.path_params)
+    if not row:
+        return PlainTextResponse("Frame unavailable", 404)
+    return FileResponse(settings.data_dir / row["path"], media_type="image/jpeg",
+                        headers={"X-Time": str(row["timestamp"])})
+
+
+def search(data):
+    query = data["query"].strip()
+    if not query or len(query) > 500:
+        raise ValueError("Enter a description of up to 500 characters.")
+    with lock:
+        ids = [v.id for v in db.list_videos() if not data["videos"] or v.id in data["videos"]]
+        if not ids:
+            return []
+        results = pipeline.search(query, max(1, min(int(data["limit"]), 30)), ids,
+                                  data["objects"], max(0, min(float(data["gap"]), 30)))
+        with sqlite3.connect(settings.db_path) as conn:
+            return [dict(id=r.video_id, time=r.timestamp, score=float(r.score),
+                         index=conn.execute("SELECT embedding_row FROM frames WHERE id=?",
+                                            (r.frame_id,)).fetchone()[0],
+                         objects=[dict(name=d.class_name, score=float(d.confidence),
+                                       box=list(map(float, d.box))) for d in r.detections])
+                    for r in results]
+
+
+def process(upload, interval, job):
+    def report(stage, value):
+        progress[job] = dict(stage=stage, value=value)
+    report("Waiting to index", 0)
+    try:
+        with lock:
+            return pipeline.process_video(upload.file, Path(upload.filename).name, interval, report)
+    finally:
+        progress.pop(job, None)
+
+
+async def action(request):
+    op = request.path_params["op"]
+    try:
+        if op == "upload":
+            async with request.form(max_files=1) as form:
+                file = form["file"]
+                interval = float(form["interval"])
+                if interval not in (.5, 1, 2, 5) or Path(file.filename).suffix.lower() not in (
+                        ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"):
+                    raise ValueError("Unsupported format or sampling interval.")
+                return JSONResponse(await run_in_threadpool(process, file, interval, form["job"]))
+        data = await request.json()
+        if op == "search":
+            return JSONResponse(await run_in_threadpool(search, data))
+        if op == "remove":
+            def remove():
+                with lock:
+                    if data["id"] in {v.id for v in db.list_videos()}:
+                        pipeline.delete_video(data["id"])
+            await run_in_threadpool(remove)
+            return JSONResponse(True)
+        if op == "clip":
+            return JSONResponse(await run_in_threadpool(clip, data))
+        return PlainTextResponse("Unknown operation", 404)
+    except Exception as exc:
+        return PlainTextResponse(str(exc) or "Operation failed", 400)
+
+
+def clip(data):
+    with lock:
+        v = next((v for v in db.list_videos() if v.id == data["id"]), None)
+        if not v:
+            raise ValueError("Recording unavailable")
+        t = min(v.duration, max(0, float(data["time"])))
+        start = max(0, t - min(60, max(0, float(data["before"]))))
+        end = min(v.duration, t + min(60, max(1, float(data["after"]))))
+        path = make_clip(v.path, settings.clips_dir, start, end)
+        return dict(url="/clips/" + path.name, start=start, end=end)
+
+
+routes = [
+    Route("/library", library),
+    Route("/frame/{video}/{index:int}", frame),
+    Route("/progress/{job}", lambda r: JSONResponse(progress.get(r.path_params["job"]))),
+    Route("/api/{op}", action, methods=["POST"]),
+    Mount("/clips", StaticFiles(directory=settings.clips_dir)),
+    Mount("/", StaticFiles(directory=ROOT / "web", html=True)),
+]
+site = Starlette(routes=routes)
+
+
+async def app(scope, receive, send):
+    if scope["type"] == "http":
+        headers = dict(scope["headers"])
+        if (headers.get(b"host") != HOST.encode() or
+                headers.get(b"origin", b"http://" + HOST.encode()) != b"http://" + HOST.encode()
+                or headers.get(b"sec-fetch-site") == b"cross-site"):
+            return await PlainTextResponse("Local access only", 403)(scope, receive, send)
+    await site(scope, receive, send)
+
+
+if __name__ == "__main__":
+    import socket
+    import urllib.request
+    url = "http://" + HOST
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", PORT))
+    except OSError:
+        with urllib.request.urlopen(url, timeout=3) as response:
+            if b"<title>JARVIS" not in response.read(1024):
+                raise RuntimeError("Port 8765 is already in use.")
+        webbrowser.open(url)
+        sys.exit(0)
+    sock.listen(128)
+    print("JARVIS is running at", url, " • Close this window to stop.")
+    if not os.getenv("JARVIS_NO_BROWSER"):
+        webbrowser.open(url)
+    uvicorn.Server(uvicorn.Config(app, access_log=False, ws="none")).run(sockets=[sock])

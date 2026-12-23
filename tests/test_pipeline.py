@@ -1,0 +1,124 @@
+import io
+import threading
+import time
+
+import cv2
+import numpy as np
+import pytest
+
+from cctv_search.clips import make_clip
+from cctv_search.config import Settings
+from cctv_search.models import Detection, FrameDetections
+from cctv_search.pipeline import Pipeline
+
+
+class FakeDetector:
+    fail = False
+
+    def detect(self, frames, on_progress=None):
+        if self.fail:
+            raise RuntimeError("detector failed")
+        return [FrameDetections(f, [Detection("person", 0.8, (0, 0, 9, 9))]) for f in frames]
+
+
+class FakeEmbedder:
+    """Row i points at angle i * 10 degrees; the query points at 20 degrees, so row 2 wins."""
+
+    @staticmethod
+    def _vector(degrees):
+        return np.array([np.cos(np.radians(degrees)), np.sin(np.radians(degrees))], np.float32)
+
+    def embed_images(self, paths, on_progress=None):
+        return np.stack([self._vector(i * 10) for i in range(len(paths))])
+
+    def embed_text(self, text):
+        return self._vector(20)
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    return Pipeline(Settings(data_dir=tmp_path / "data"), FakeDetector(), FakeEmbedder())
+
+
+def files(pipeline):
+    root = pipeline.settings.data_dir
+    return sorted(p for p in root.rglob("*") if p.is_file() and p.name != "index.db")
+
+
+def test_upload_to_search_to_delete(pipeline, sample_video):
+    progress = []
+    video_id = pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "gate.avi",
+                                      on_progress=lambda stage, value: progress.append(value))
+    assert progress == sorted(progress) and progress[-1] == 1
+    best = pipeline.search("anything", top_k=1)[0]
+    assert (best.video_name, round(best.timestamp)) == ("gate.avi", 2)
+    pipeline.delete_video(video_id)
+    assert pipeline.search("anything") == [] and files(pipeline) == []
+
+
+def test_same_file_twice_replaces_the_index(pipeline, sample_video):
+    data = sample_video.read_bytes()
+    pipeline.process_video(io.BytesIO(data), "a.avi", interval=1)
+    pipeline.process_video(io.BytesIO(data), "a.avi", interval=2)
+    assert [v.frame_count for v in pipeline.database.list_videos()] == [3]
+    assert len(list(pipeline.settings.frames_dir.rglob("*.jpg"))) == 3
+
+
+def test_failure_leaves_nothing_behind(pipeline, sample_video):
+    pipeline.detector.fail = True
+    with pytest.raises(RuntimeError):
+        pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "a.avi")
+    assert pipeline.database.list_videos() == [] and files(pipeline) == []
+
+
+def test_failed_rerun_keeps_the_old_index(pipeline, sample_video):
+    data = sample_video.read_bytes()
+    pipeline.process_video(io.BytesIO(data), "a.avi")
+    pipeline.detector.fail = True
+    with pytest.raises(RuntimeError):
+        pipeline.process_video(io.BytesIO(data), "a.avi")
+    assert pipeline.search("anything", top_k=1)[0].frame_path.exists()
+
+
+def test_clip(sample_video, tmp_path):
+    clip = make_clip(sample_video, tmp_path / "clips", 1.0, 3.0)
+    capture = cv2.VideoCapture(str(clip))
+    assert capture.get(cv2.CAP_PROP_FRAME_COUNT) == pytest.approx(20, abs=2)
+    capture.release()
+    assert make_clip(sample_video, tmp_path / "clips", 1.0, 3.0) == clip
+
+
+def test_an_abandoned_run_does_not_break_a_second_run_of_the_same_video(tmp_path, sample_video):
+    """Refreshing the page stops the first run while a second one may already be going."""
+    second_started = threading.Event()
+
+    class Embedder(FakeEmbedder):
+        def embed_images(self, paths, on_progress=None):
+            if threading.current_thread().name == "first":
+                second_started.wait(5)
+                time.sleep(0.5)  # give the second run time to get as far as it can
+                raise RuntimeError("page was refreshed")
+            time.sleep(1)
+            assert all(path.exists() for path in paths)
+            return super().embed_images(paths)
+
+    pipeline = Pipeline(Settings(data_dir=tmp_path / "data"), FakeDetector(), Embedder())
+    data, errors = sample_video.read_bytes(), {}
+
+    def run():
+        name = threading.current_thread().name
+        try:
+            pipeline.process_video(io.BytesIO(data), "a.avi",
+                                   on_progress=lambda *_: name == "second" and second_started.set())
+        except BaseException as error:
+            errors[name] = error
+
+    first = threading.Thread(target=run, name="first")
+    second = threading.Thread(target=run, name="second")
+    first.start()
+    time.sleep(0.3)
+    second.start()
+    first.join(20)
+    second.join(20)
+    assert list(errors) == ["first"]
+    assert pipeline.search("anything", top_k=1)[0].frame_path.exists()

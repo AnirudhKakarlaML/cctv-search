@@ -1,0 +1,16 @@
+[server]
+# Only this computer can open the app. Without this, anyone on the same Wi-Fi could.
+address = "localhost"
+maxUploadSize = 2048
+# Skip the "Email:" question Streamlit asks in the terminal on first start.
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#ffbe3c"
+backgroundColor = "#14171a"
+secondaryBackgroundColor = "#1e2327"
+textColor = "#e8eaec"

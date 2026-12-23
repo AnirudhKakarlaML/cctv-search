@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>JARVIS · CCTV Search</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+{
+ const root=document.documentElement
+ root.dataset.theme='light'
+ root.dataset.motion=matchMedia('(prefers-reduced-motion: reduce)').matches?'off':'on'
+ try{
+   if(localStorage.getItem('jarvis-theme')==='dark')root.dataset.theme='dark'
+   if(localStorage.getItem('jarvis-motion')==='off')root.dataset.motion='off'
+ }catch{}
+}
+</script>
+<link rel="stylesheet" href="/style.css?v=prism3"><script src="/app.js?v=prism3" defer></script><script type="module" src="/lens.js?v=prism3"></script></head>
+<body>
+<header><div class="logo"><svg width="36" height="36" viewBox="0 0 40 40"><defs><path id="blade" d="M12.8 2.4A19 19 0 0 1 26.7 2.2L34 14H20Z" fill="black" stroke="#fff8ef" stroke-width="1.3"/></defs><g id="iris"></g></svg>JARVIS<span>AI CCTV FOOTAGE SEARCH</span></div>
+<nav><button class="active">Search</button><button>Library</button><button>History</button></nav>
+<div class="preferences">
+<button id="motion" aria-label="Pause motion"><svg viewBox="0 0 24 24" fill="currentColor"><path class="running" d="M6 4h4v16H6zM14 4h4v16h-4z"/><path class="still" d="M6 3L21 12 6 21Z"/></svg></button>
+<button id="theme" aria-label="Switch to dark mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="moon" d="M21 14A9.2 9.2 0 0 1 10 3 9.2 9.2 0 1 0 21 14Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></g></svg></button>
+</div>
+<button id="add" class="accent">＋ Add footage</button></header>
+<main>
+<section id="hero"><div class="art"><img src="/lens.png" alt="Exploded camera lens"><button type="button" id="explore" hidden>Explore in 3D ↗</button></div>
+<div class="copy"><strong>STUDIO.</strong>
+<h1 aria-label="Search your footage."><span><i>Search your</i></span> <span><i>footage.</i></span></h1>
+<form id="search">
+<input id="query" required maxlength="500" aria-label="Describe a moment" placeholder="Describe a scene…" autocomplete="off">
+<button type="button" id="filter" title="Search filters" aria-label="Search filters"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 7H7M11 7H22M2 17H14M18 17H22"/><circle cx="9" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
+<button class="accent" id="go" aria-label="Search"><span>→</span></button></form>
+<div id="suggest"><span>Try</span><button>Person walking</button><button>Parked car</button><button>Red bag</button></div>
+</div></section>
+<section id="content"><div class="row"><h2 id="heading">Recent footage</h2><button id="more">View all ↗</button></div>
+<div id="message" role="status"></div><div id="grid"></div></section></main>
+<dialog id="upload"><button class="close" aria-label="Close">×</button><h2>Add footage</h2>
+<label id="drop" tabindex="0" role="button">Drop videos here or browse files<input type="file" multiple id="files" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v"><small>MP4 · MOV · AVI · MKV · WEBM · M4V</small></label>
+<p id="queue"></p><label>Index one frame every <select id="interval"><option value=".5">0.5 seconds</option><option selected value="1">1 second</option><option value="2">2 seconds</option><option value="5">5 seconds</option></select></label>
+<progress max="1" hidden></progress><p id="stage" role="status">Footage stays on this computer.</p><button class="accent" id="process" disabled>Process videos</button></dialog>
+<dialog id="filters"><button class="close" aria-label="Close">×</button><h2>Search filters</h2><p>Recordings · default is all</p><div id="sources"></div><p>Must contain all selected objects</p><div id="classes"></div>
+<label>Maximum results <input type="number" id="limit" value="9" min="1" max="30"></label>
+<label>Minimum gap in seconds <input type="number" id="gap" value="3" min="0" max="30"></label>
+<button id="reset">Reset</button><button class="accent" id="apply">Apply filters</button></dialog>
+<dialog id="viewer"><button class="close" aria-label="Close">×</button><h2 id="title"></h2>
+<video controls muted autoplay playsinline></video><p id="info" role="status"></p>
+<input id="timeline" type="range" min="0" step=".1" aria-label="Choose moment">
+<div class="row"><output id="moment"></output><label>Before (s) <input id="before" type="number" min="0" max="60" value="5"></label><label>After (s) <input id="after" type="number" min="1" max="60" value="10"></label>
+<button id="cut">Update clip</button><a id="download" class="accent" download>Download</a></div></dialog>
+</body></html>
