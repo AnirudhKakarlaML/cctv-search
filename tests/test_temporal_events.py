@@ -169,5 +169,5 @@ def test_detects_complete_crossing_between_two_outside_samples():
 
 
 def test_does_not_report_crossing_when_path_only_touches_polygon_corner():
-    track = make_trajectory([(20, 0), (40, 20)], [0.0, 1.0])
+    track = make_trajectory([(20, 40), (60, 0)], [0.0, 1.0])
     assert detect_region_events(track, make_camera(), [make_region()]) == ()
