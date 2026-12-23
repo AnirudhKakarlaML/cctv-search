@@ -12,7 +12,7 @@
  }catch{}
 }
 </script>
-<link rel="stylesheet" href="/style.css?v=report1"><script src="/app.js?v=report1" defer></script><script type="module" src="/lens.js?v=prism3"></script></head>
+<link rel="stylesheet" href="/style.css?v=zones1"><script src="/app.js?v=zones1" defer></script><script type="module" src="/lens.js?v=prism3"></script></head>
 <body>
 <header><div class="logo"><svg width="36" height="36" viewBox="0 0 40 40"><defs><path id="blade" d="M12.8 2.4A19 19 0 0 1 26.7 2.2L34 14H20Z" fill="black" stroke="#fff8ef" stroke-width="1.3"/></defs><g id="iris"></g></svg>JARVIS<span>AI CCTV FOOTAGE SEARCH</span></div>
 <nav><button class="active">Search</button><button>Library</button><button>History</button></nav>
@@ -53,12 +53,55 @@
 <button class="close" aria-label="Close report">×</button>
 <h2 id="reportTitle">CCTV analysis report</h2>
 <p id="reportRange"></p>
-<p>Includes the nearest indexed frame, detection counts and available tracking IDs for this clip.</p>
+<p>Includes the nearest indexed frame, detection counts, tracking IDs and available region events for this clip.</p>
 <label for="reportNotes">Reviewer notes (optional)</label>
 <textarea id="reportNotes" rows="4" maxlength="400" placeholder="Add your observations or case reference"></textarea>
 <p role="status" id="reportStatus"></p>
 <button class="accent" id="saveReport">Download PDF report</button>
 </dialog>
+<dialog id="region-workspace" class="region-workspace" aria-labelledby="region-title">
+  <div class="region-topbar"><div><p class="eyebrow">CAMERA SETUP</p><h2 id="region-title">Draw monitoring regions</h2><p>Mark an area on the video frame to detect when tracked objects enter or leave it.</p></div><button type="button" id="region-close" aria-label="Close region editor">×</button></div>
+  <div class="region-grid">
+    <section class="region-draw">
+      <div class="region-toolbar"><span id="region-instructions">Click the frame to add polygon corners. Add at least 3 points.</span><button type="button" id="region-undo">Undo point</button><button type="button" id="region-clear">Clear points</button></div>
+      <div class="region-canvas-wrap"><img id="region-frame" alt="Reference frame from this recording"><canvas id="region-canvas" aria-label="Interactive frame for drawing a polygon"></canvas></div>
+      <p class="region-hint">Coordinates are saved relative to the frame, so they remain aligned with this camera resolution.</p>
+    </section>
+    <aside class="region-config">
+      <h3>Region details</h3>
+      <label>Region name<input id="region-name" maxlength="60" placeholder="e.g. Main entrance"></label>
+      <label>Area type<select id="region-type"><option value="entrance">Entrance</option><option value="exit">Exit</option><option value="door">Doorway</option><option value="restricted">Restricted area</option><option value="custom" selected>Custom area</option></select></label>
+      <button type="button" class="accent" id="region-add" disabled>Add region</button>
+      <div class="region-saved-head"><h3>Saved regions</h3><span id="region-count">0</span></div>
+      <div id="region-list" class="region-list"></div>
+      <p class="region-note">After saving, entry and exit events are recalculated from the recording's existing tracked observations. This does not rerun detection.</p>
+      <button type="button" class="accent" id="region-save">Save regions & update timeline</button>
+      <p id="region-status" role="status" aria-live="polite"></p>
+    </aside>
+  </div>
+</dialog>
+<dialog id="temporal-workspace" class="temporal-workspace" aria-labelledby="temporal-title">
+  <div class="temporal-topbar">
+    <div><p class="eyebrow">VIDEO INTELLIGENCE</p><h2 id="temporal-title">Activity timeline</h2><p id="temporal-subtitle">Review what was observed, when it happened, and the supporting frames.</p></div>
+    <button type="button" id="temporal-close" aria-label="Close activity timeline">×</button>
+  </div>
+  <div id="temporal-status" class="temporal-status" role="status" aria-live="polite">Loading activity analysis…</div>
+  <div id="temporal-summary" class="temporal-summary" hidden></div>
+  <div class="temporal-layout">
+    <section class="temporal-main">
+      <div class="temporal-section-head"><div><h3>What happened</h3><p>Choose an activity to inspect its evidence in the recording.</p></div><label class="temporal-filter-label">Show <select id="temporal-filter"><option value="all">All activity</option><option value="moving">Movement</option><option value="stationary">Stationary</option><option value="appeared">First observed</option><option value="last_observed">Last observed</option><option value="events">Region events</option></select></label></div>
+      <div id="temporal-activity-list" class="temporal-activity-list"></div>
+    </section>
+    <aside class="temporal-aside">
+      <h3>Evidence</h3><p id="temporal-evidence-help">Select an activity to see its evidence.</p>
+      <div id="temporal-evidence" class="temporal-evidence"></div>
+      <div class="temporal-legend"><span><i class="observed"></i> Observed directly</span><span><i class="derived"></i> Derived from movement</span></div>
+      <p class="temporal-caveat">A track is a temporary visual association, not a guaranteed identity. “Last observed” does not prove an object left the scene. Movement describes image-space position, not intent.</p>
+    </aside>
+  </div>
+</dialog>
+<script src="/temporal.js?v=zones1" defer></script>
+<script src="/regions.js?v=zones1" defer></script>
 <link rel="stylesheet" href="/nova.css?v=2">
 <script type="module" src="/nova.js"></script>
 <button id="nova-launch" aria-haspopup="dialog" aria-expanded="false" aria-controls="nova"><span class="nova-gem" aria-hidden="true">✦</span> Ask Nova</button>

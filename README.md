@@ -4,6 +4,14 @@ Find a moment in local video recordings using a plain-English description. JARVI
 
 [Setup](#start-on-windows) · [Tech stack](#tech-stack) · [Search flow](#how-a-search-works) · [Project map](#project-map) · [Local data](#local-data) · [Settings](#settings) · [Tests](#tests)
 
+## Review movement and region events
+
+In **Library**, select **Draw entry / exit regions**. Click at least three corners on the reference frame, enter a name, select the area type and click **Add region**. Repeat for additional areas, then select **Save regions & update timeline**. Saving uses the existing tracks. Recordings without stored observations need reprocessing first. Regions belong to the current recording index, so reprocessing or deleting it clears the regions.
+
+Choose **Open activity timeline** and filter by **Region events**. Click an event, then an evidence frame to open playback. Events use the center of a tracked box. An estimated crossing assumes straight-line movement between samples. Gaps longer than 5.1 seconds are skipped. Verify detections and movement against the recording.
+
+PDF exports include a region events page when events fall within the selected clip. Estimated crossings appear with an (est.) label.
+
 ## Export a PDF report
 
 Open a recording or search result. Select a moment, adjust the clip range and click **Update clip**. Choose **PDF report**, optionally enter reviewer notes, then select **Download PDF report**. Run **setup.bat** once after upgrading to install ReportLab.

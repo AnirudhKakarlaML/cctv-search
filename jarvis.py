@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 from cctv_search.pipeline import Pipeline
 from cctv_search.clips import make_clip
+from cctv_search.temporal import Camera, Region, TrackObservation, build_trajectories, detect_region_events
 
 pipeline = Pipeline()
 db = pipeline.database
@@ -61,6 +62,125 @@ def temporal(request):
     except (OSError, json.JSONDecodeError):
         return PlainTextResponse("Temporal analysis could not be read", 500)
     return JSONResponse(payload)
+
+
+
+
+def region_config(request):
+    """Return saved regions and a sampled frame for the visual polygon editor."""
+    video_id = request.path_params["video"]
+    video = next((item for item in db.list_videos() if item.id == video_id), None)
+    if video is None:
+        return PlainTextResponse("Recording unavailable", 404)
+    path = settings.temporal_dir / f"{video_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    regions = payload.get("regions", [])
+    with sqlite3.connect(settings.db_path) as connection:
+        row = connection.execute(
+            "SELECT frame_index FROM frames WHERE video_id=? ORDER BY embedding_row LIMIT 1",
+            (video_id,),
+        ).fetchone()
+    return JSONResponse({
+        "video_id": video_id, "width": video.width, "height": video.height,
+        "frame_index": row[0] if row else 0, "regions": regions,
+        "tracking": "observations" in payload,
+        "frame_url": f"/temporal-frame/{video_id}/{row[0]}" if row else None,
+    })
+
+
+def save_regions(data):
+    with lock:
+        return _save_regions(data)
+
+
+def _save_regions(data):
+    """Validate polygons, persist them, and recompute region events from stored tracks."""
+    video_id = str(data.get("video_id", ""))
+    video = next((item for item in db.list_videos() if item.id == video_id), None)
+    if video is None:
+        raise ValueError("Recording unavailable.")
+    raw_regions = data.get("regions")
+    if not isinstance(raw_regions, list) or len(raw_regions) > 50:
+        raise ValueError("Provide a list of up to 50 regions.")
+    camera = Camera(video_id, video.name, video.width, video.height)
+    regions = []
+    for index, item in enumerate(raw_regions):
+        if not isinstance(item, dict):
+            raise ValueError("Each region must be an object.")
+        if len(item.get("polygon", [])) > 100 or len(str(item.get("name", ""))) > 60:
+            raise ValueError("Use up to 100 points and a name of up to 60 characters.")
+        regions.append(Region(
+            region_id=str(item.get("region_id") or f"region-{index + 1}"),
+            camera_id=video_id, name=str(item.get("name", "")),
+            region_type=str(item.get("region_type", "custom")),
+            polygon=tuple(tuple(point) for point in item.get("polygon", [])),
+        ))
+    if len({item.region_id for item in regions}) != len(regions):
+        raise ValueError("Region IDs must be unique.")
+    temporal_path = settings.temporal_dir / f"{video_id}.json"
+    if not temporal_path.is_file():
+        raise ValueError("This recording has no temporal tracking data. Reprocess it first.")
+    payload = json.loads(temporal_path.read_text(encoding="utf-8"))
+    if "observations" not in payload:
+        raise ValueError("Reprocess this recording to enable region analysis.")
+    observations = tuple(TrackObservation(
+        frame_index=int(item["frame_index"]),
+        timestamp_seconds=float(item["timestamp_seconds"]),
+        track_id=int(item["track_id"]), class_name=str(item["class_name"]),
+        confidence=float(item["confidence"]), bbox=tuple(item["bbox"]),
+    ) for item in payload.get("observations", []))
+    trajectories = build_trajectories(observations, video_id)
+    events = [
+        event for trajectory in trajectories
+        for event in detect_region_events(trajectory, camera, regions)
+    ]
+    events.sort(key=lambda event: event.timestamp_seconds)
+    event_counts = {}
+    for event in events:
+        event_counts[event.event_type] = event_counts.get(event.event_type, 0) + 1
+    payload["events"] = [{
+        "event_type": event.event_type, "track_id": event.track_id,
+        "class_name": event.class_name, "region_id": event.region_id,
+        "region_name": event.region_name, "timestamp_seconds": event.timestamp_seconds,
+        "estimated": event.estimated,
+    } for event in events]
+    # Save geometry and derived events together so they cannot get out of sync.
+    payload["regions"] = [{
+        "region_id": region.region_id, "name": region.name,
+        "region_type": region.region_type, "polygon": region.polygon,
+    } for region in regions]
+    temporary = temporal_path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(temporary, temporal_path)
+    return {
+        "saved": len(regions),
+        "events": len(events),
+        "tracks_examined": len(trajectories),
+        "tracks_with_multiple_observations": sum(
+            len(trajectory.observations) > 1 for trajectory in trajectories
+        ),
+        "observations_examined": len(observations),
+        "event_counts": event_counts,
+        "regions": payload["regions"],
+    }
+
+def temporal_frame(request):
+    """Serve the sampled evidence frame by its original video frame index."""
+    video_id = request.path_params["video"]
+    frame_index = request.path_params["frame_index"]
+    if video_id not in {video.id for video in db.list_videos()}:
+        return PlainTextResponse("Recording unavailable", 404)
+    with sqlite3.connect(settings.db_path) as connection:
+        row = connection.execute(
+            "SELECT path FROM frames WHERE video_id=? AND frame_index=? LIMIT 1",
+            (video_id, frame_index),
+        ).fetchone()
+    if not row:
+        return PlainTextResponse("Evidence frame unavailable", 404)
+    path = settings.data_dir / row[0]
+    if not path.is_file():
+        return PlainTextResponse("Evidence frame unavailable", 404)
+    return FileResponse(path, media_type="image/jpeg")
 
 
 def frame(request):
@@ -121,6 +241,8 @@ async def action(request):
             })
         if op == "search":
             return JSONResponse(await run_in_threadpool(search, data))
+        if op == "regions":
+            return JSONResponse(await run_in_threadpool(save_regions, data))
         if op == "remove":
             def remove():
                 with lock:
@@ -195,8 +317,17 @@ def pdf_report(data):
                 SELECT path FROM frames WHERE video_id=? AND timestamp BETWEEN ? AND ?
                 ORDER BY abs(timestamp-?), timestamp LIMIT 1
             """, (video.id, start, end, moment)).fetchone()
+        timeline = settings.temporal_dir / f"{video.id}.json"
+        events = []
+        if timeline.is_file():
+            try:
+                payload = json.loads(timeline.read_text(encoding="utf-8"))
+                events = [event for event in payload.get("events", [])
+                          if start <= event["timestamp_seconds"] <= end]
+            except (OSError, ValueError, KeyError, TypeError):
+                events = []  # Preserve frame reports for incomplete recordings.
         return build_report(video, start, end, moment, frames,
-                            settings.data_dir / row[0] if row else None, notes)
+                            settings.data_dir / row[0] if row else None, notes, events)
 
 
 def clip(data):
@@ -216,6 +347,8 @@ routes = [
     Route("/library", library),
     Route("/frame/{video}/{index:int}", frame),
     Route("/temporal/{video}", temporal),
+    Route("/temporal-frame/{video}/{frame_index:int}", temporal_frame),
+    Route("/regions/{video}", region_config),
     Route("/progress/{job}", lambda r: JSONResponse(progress.get(r.path_params["job"]))),
     Route("/api/{op}", action, methods=["POST"]),
     Mount("/clips", StaticFiles(directory=settings.clips_dir)),

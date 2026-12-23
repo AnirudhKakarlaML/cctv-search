@@ -153,6 +153,7 @@ class Pipeline:
                 "events": [
                     {
                         "event_type": event.event_type,
+                        "estimated": event.estimated,
                         "track_id": event.track_id,
                         "class_name": event.class_name,
                         "region_id": event.region_id,

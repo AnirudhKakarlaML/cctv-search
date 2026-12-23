@@ -39,7 +39,7 @@ def note_lines(notes):
         remaining = remaining[length:].lstrip()
 
 
-def build_report(video, start, end, moment, frames, image_path, notes):
+def build_report(video, start, end, moment, frames, image_path, notes, events=()):
     """Frames use clip-relative seconds. All printed times use the recording clock."""
     selected = min(frames, key=lambda f: abs(start + f["time"] - moment), default=None)
     counts, visible, peaks = Counter(), Counter(), Counter()
@@ -164,5 +164,26 @@ def build_report(video, start, end, moment, frames, image_path, notes):
                   titles, "Track observations")
     if not tracks:
         text(38, top, "No matching track IDs were available for these samples.", 10, MUTED)
+    if events:
+        pdf.showPage()
+        page("Region events")
+        text(38, 169, "Estimated crossings assume straight-line motion between sampled frames.", 10, MUTED)
+        text(38, 187, "Confirm events in the recording. Track IDs are temporary.", 10, MUTED)
+        titles = ("Region", "Event", "Object and ID", "Time")
+        top = header(219, titles)
+        for event in sorted(events, key=lambda e: e["timestamp_seconds"]):
+            label = " ".join(event["region_name"].split())
+            kind = event["event_type"].capitalize()
+            if event.get("estimated"):
+                kind += " (est.)"
+            subject = f"{event['class_name']} #{event['track_id']}"
+            while label:
+                n = len(label)
+                while pdfmetrics.stringWidth(label[:n], "Vera", 10) > 160:
+                    n -= 1
+                first = bool(kind)
+                time = stamp(event["timestamp_seconds"]) if first else ""
+                top = row(top, (label[:n], kind, subject, time), titles, "Region events")
+                label, kind, subject = label[n:], "", ""
     pdf.save()
     return buf.getvalue()

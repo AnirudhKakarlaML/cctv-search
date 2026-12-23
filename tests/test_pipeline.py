@@ -236,3 +236,35 @@ def test_pdf_export_and_invalid_ranges(pipeline, sample_video, monkeypatch):
                     dict(moment=float("nan")), dict(notes="a"*401)]:
         with pytest.raises(ValueError):
             jarvis.pdf_report({**params, **invalid})
+
+
+def test_region_edits_update_timeline_and_clip_report(pipeline, sample_video, monkeypatch):
+    import json
+    monkeypatch.setenv("CCTV_DATA_DIR", str(pipeline.settings.data_dir))
+    import jarvis
+
+    monkeypatch.setattr(jarvis, "settings", pipeline.settings)
+    monkeypatch.setattr(jarvis, "db", pipeline.database)
+    vid = pipeline.process_video(io.BytesIO(sample_video.read_bytes()), "door.avi", interval=1)
+    path = pipeline.settings.temporal_dir / f"{vid}.json"
+    data = json.loads(path.read_text())
+    data["observations"] = [
+        dict(frame_index=i*10, timestamp_seconds=i, track_id=1, class_name="person",
+             confidence=0.9, bbox=[x-2, 20, x+2, 24])
+        for i, x in enumerate([10, 32, 53])
+    ]
+    path.write_text(json.dumps(data))
+    region = dict(name="Door", polygon=[[.4, .1], [.6, .1], [.6, .8], [.4, .8]])
+    result = jarvis.save_regions(dict(video_id=vid, regions=[region]))
+    assert result["event_counts"] == {"entered": 1, "exited": 1}
+    saved = json.loads(path.read_text())
+    assert saved["regions"][0]["name"] == "Door"
+    assert saved["observations"] == data["observations"]
+    with pytest.raises(ValueError):
+        jarvis.save_regions(dict(video_id=vid, regions=[dict(name="Invalid", polygon=[])]))
+    assert json.loads(path.read_text()) == saved
+    params = dict(id=vid, start=0, moment=1, end=1.5)
+    assert b"/Count 3" in jarvis.pdf_report(params)
+    assert b"/Count 2" in jarvis.pdf_report(dict(params, start=3, moment=3, end=4))
+    assert jarvis.save_regions(dict(video_id=vid, regions=[]))["events"] == 0
+    assert json.loads(path.read_text())["regions"] == []
