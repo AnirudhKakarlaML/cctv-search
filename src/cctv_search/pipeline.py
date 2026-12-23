@@ -89,7 +89,7 @@ class Pipeline:
                 observations = ()
             resolved_camera_id = camera_id or (camera.camera_id if camera else video_id)
             trajectories = build_trajectories(observations, resolved_camera_id)
-            windows = tuple(iter_sliding_windows(observations))
+            window_count = sum(1 for _ in iter_sliding_windows(observations))
             motion = [analyse_trajectory(item) for item in trajectories]
             events = ()
             if camera is not None:
@@ -104,7 +104,7 @@ class Pipeline:
                 )
             temporal_payload = {
                 "camera_id": resolved_camera_id,
-                "window_count": len(windows),
+                "window_count": window_count,
                 "track_observation_count": len(observations),
                 "trajectories": [
                     {
