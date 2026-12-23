@@ -78,15 +78,17 @@ class Pipeline:
             info, frames = extract_frames(video_path, frames_dir, interval,
                                           on_progress=stage("Extracting frames", 0.02, 0.22))
             report("Loading detection and tracking model", 0.22)
+
+            # Keep ordinary YOLO detections for searchable records. ByteTrack can
+            # filter detections, so its Results must not replace this data.
+            detections = self.detector.detect(frames, stage("Detecting objects", 0.24, 0.40))
             if callable(getattr(self.detector, "track", None)):
-                detections, observations = self.detector.track(
-                    frames, stage("YOLO + ByteTrack tracking", 0.24, 0.58))
+                observations = self.detector.track(
+                    frames, stage("YOLO + ByteTrack tracking", 0.40, 0.58))
             else:
-                # Preserve compatibility with injected detection-only test/custom
-                # detectors. The default ObjectDetector always provides track().
-                detections = self.detector.detect(
-                    frames, stage("Detecting objects", 0.24, 0.58))
+                # Preserve compatibility with injected detection-only detectors.
                 observations = ()
+
             resolved_camera_id = camera_id or (camera.camera_id if camera else video_id)
             trajectories = build_trajectories(observations, resolved_camera_id)
             window_count = sum(1 for _ in iter_sliding_windows(observations))

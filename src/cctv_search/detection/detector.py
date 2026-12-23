@@ -8,7 +8,7 @@ from ..utils import pick_device, read_image, run_in_batches
 
 
 class ObjectDetector:
-    """Runs YOLO detection and ByteTrack while preserving the detection API."""
+    """Runs batched YOLO detection and a separate sequential ByteTrack pass."""
 
     def __init__(self, model_path: str | Path = "yolo11n.pt", confidence: float = 0.35,
                  batch_size: int = 16, device: str | None = None, model=None):
@@ -24,16 +24,20 @@ class ObjectDetector:
 
     def detect(self, frames: Sequence[ExtractedFrame],
                on_progress: Callable[[int, int], None] | None = None) -> list[FrameDetections]:
-        """Return one FrameDetections per input frame, in the same order."""
+        """Return ordinary YOLO detections, preserving existing search behaviour."""
         return run_in_batches(frames, self.batch_size, self._detect_batch, on_progress)
 
     def track(self, frames: Sequence[ExtractedFrame],
-              on_progress: Callable[[int, int], None] | None = None
-              ) -> tuple[list[FrameDetections], tuple]:
-        """Run ByteTrack sequentially and return detections plus temporal observations."""
+              on_progress: Callable[[int, int], None] | None = None) -> tuple:
+        """Run ByteTrack sequentially and return temporal observations only.
+
+        Tracking is separate from detect(): ByteTrack may suppress detections
+        while associating tracks, and those filtered results must not replace
+        the ordinary detections persisted for object search.
+        """
         frame_list = tuple(frames)
         if not frame_list:
-            return [], ()
+            return ()
         self._reset_tracker()
         results = []
         try:
@@ -49,12 +53,7 @@ class ObjectDetector:
                 results.append(tracked[0])
                 if on_progress is not None:
                     on_progress(index, len(frame_list))
-            observations = self._track_adapter.adapt(results, frame_list)
-            detections = [
-                FrameDetections(frame, self._parse(result))
-                for frame, result in zip(frame_list, results, strict=True)
-            ]
-            return detections, observations
+            return self._track_adapter.adapt(results, frame_list)
         finally:
             self._reset_tracker()
 
@@ -70,7 +69,6 @@ class ObjectDetector:
                 if callable(reset):
                     reset()
         # Ultralytics checks hasattr(predictor, "trackers") when persist=True.
-        # Delete the attribute so the next video creates a fresh BYTETracker.
         if hasattr(predictor, "trackers"):
             delattr(predictor, "trackers")
         if hasattr(predictor, "vid_path"):

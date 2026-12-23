@@ -1,35 +1,26 @@
 # YOLO + ByteTrack integration
 
-The project now runs Ultralytics' built-in ByteTrack from the existing YOLO model. It does not implement a second association algorithm or change ByteTrack's matching/ID logic.
+The project uses Ultralytics' maintained ByteTrack implementation alongside the existing YOLO detector. It does not implement a second association algorithm or change ByteTrack's matching/ID logic.
 
 ## Per-video flow
 
 1. Extracted frames are processed in timestamp order.
-2. `ObjectDetector.track()` calls the existing YOLO model's `track()` method once per frame, using `tracker="bytetrack.yaml"` and `persist=True` so IDs persist between adjacent frames.
-3. The detector resets Ultralytics tracker state before and after a video so track IDs do not leak between independent uploads.
-4. `ByteTrackAdapter` maps each Ultralytics tracking Results object to validated `TrackObservation` records. It never invents IDs.
-5. The pipeline builds camera-scoped trajectories, sliding windows and motion summaries. If a matching `Camera` and camera-specific `Region` polygons are supplied, it also detects entered, exited and approaching events.
-6. A JSON summary is written to `data/temporal/<video_id>.json`.
+2. The ordinary detection pass runs batched YOLO inference and supplies the detection records persisted for object search.
+3. A separate tracking pass calls the existing YOLO model's track method once per frame, using the standard bytetrack.yaml tracker and persistent state.
+4. Tracker state is reset before and after a video so IDs do not leak between independent uploads.
+5. ByteTrackAdapter maps each Ultralytics tracking Results object to validated TrackObservation records. It never invents IDs.
+6. The pipeline builds camera-scoped trajectories, sliding windows and motion summaries. If a matching Camera and camera-specific Region polygons are supplied, it also detects entered, exited and approaching events.
+7. A JSON summary is written to data/temporal/<video_id>.json.
+
+## Why detection and tracking are separate
+
+ByteTrack may filter detections while associating tracks, especially for objects that do not become confirmed tracks. Persisting those tracked Results as ordinary detections could silently change object-search results. The pipeline therefore runs the original batched detection pass for search records and a separate sequential tracking pass for temporal observations. This costs an additional YOLO inference pass during ingestion, but preserves existing detection semantics.
 
 ## Configuration and API
 
-Ultralytics is already a dependency in `requirements.txt`; its standard `bytetrack.yaml` configuration is used. No separate tracker package is required.
+Ultralytics is already a dependency in requirements.txt; its standard ByteTrack configuration is used. No separate tracker package is required.
 
-```python
-from cctv_search.temporal import Camera, Region
-from cctv_search.pipeline import Pipeline
-
-camera = Camera(camera_id="north-gate", name="North gate",
-                frame_width=1920, frame_height=1080)
-regions = (
-    Region(region_id="gate", camera_id="north-gate", name="Gate",
-           region_type="entrance", polygon=((0.1, 0.2), (0.4, 0.2),
-                                            (0.4, 0.9), (0.1, 0.9))),
-)
-pipeline.process_video(upload, "clip.mp4", camera=camera, regions=regions)
-```
-
-When no camera is supplied, the video content hash is used as a camera ID and trajectory/motion analysis still runs. Region events require a configured camera and polygons. Camera dimensions must match the video frame dimensions.
+Pass a Camera and its matching Region objects to Pipeline.process_video(..., camera=camera, regions=regions). If omitted, trajectory and motion summaries still run, while region events are skipped. Camera dimensions must match the source video frame dimensions.
 
 ## Limitations
 
