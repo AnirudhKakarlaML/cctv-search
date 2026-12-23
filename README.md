@@ -168,7 +168,7 @@ Set environment variables before starting the app. Defaults are defined in [conf
 | `CCTV_DETECTION_CONFIDENCE` | `0.35` | lower finds more objects, with more mistakes |
 | `CCTV_DETECTION_BATCH` | `16` | halved automatically if the GPU runs out of memory |
 | `CCTV_EMBEDDING_BATCH` | `32` | same |
-| `CCTV_MATCH_MARGIN` | `-0.02` | How closely a frame must fit a search. Raise it (for example `0.0`) for fewer false matches, lower it (`-0.04`) for fewer missed ones. |
+| `CCTV_MATCH_MARGIN` | `0.0` | How closely a frame must fit a search. Raise it (for example `0.01`) for fewer false matches, lower it (`-0.02`) for fewer missed ones. The default was tuned for the default CLIP weights, so check it again if you change them. |
 
 If you change the CLIP model, process your videos again.
 

@@ -144,6 +144,9 @@ people in the distance outdoors
 GUN_WORDS = set("gun guns gunman gunfire gunshot gunshots gunpoint shooting shooter shoot shooters "
                 "pistol pistols rifle rifles handgun handguns shotgun firearm firearms".split())
 GUN_SCENE = "a person holding a gun"
+# That second test already removes most false matches, so allow a little more doubt here:
+# missing a real gun costs more than one extra frame to check.
+GUN_ALLOWANCE = 0.02
 
 _PERSON = "person people human humans someone somebody pedestrian pedestrians".split()
 _OBJECTS = {word: "person" for word in _PERSON} | {
@@ -179,13 +182,14 @@ class RelevanceCheck:
     """Built once per query from unit-length query and scene vectors."""
 
     def __init__(self, text: str, query: np.ndarray, scenes: np.ndarray,
-                 min_margin: float = -0.02, gun_scene: np.ndarray | None = None):
-        """min_margin is how far the query may fall behind the best everyday scene."""
+                 min_margin: float = 0.0, gun_scene: np.ndarray | None = None):
+        """min_margin is the lead a query needs over the best everyday scene."""
         self.objects = named_objects(text)
         self.min_margin = min_margin
         self.gun_scene = gun_scene if GUN_WORDS & set(_words(text)) else None
         same_meaning = scenes @ query >= SAME_MEANING
         if self.gun_scene is not None:
+            self.min_margin -= GUN_ALLOWANCE
             same_meaning |= scenes @ self.gun_scene >= SAME_MEANING
         self.scenes = scenes[~same_meaning]
 
