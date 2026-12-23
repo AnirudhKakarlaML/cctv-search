@@ -123,6 +123,9 @@ def save_regions(data):
         event for trajectory in trajectories
         for event in detect_region_events(trajectory, camera, regions)
     ]
+    event_counts = {}
+    for event in events:
+        event_counts[event.event_type] = event_counts.get(event.event_type, 0) + 1
     payload["events"] = [{
         "event_type": event.event_type, "track_id": event.track_id,
         "class_name": event.class_name, "region_id": event.region_id,
@@ -138,7 +141,17 @@ def save_regions(data):
         "region_type": region.region_type, "polygon": region.polygon,
     } for region in regions], indent=2), encoding="utf-8")
     os.replace(config_temp, config_path)
-    return {"saved": len(regions), "events": len(events), "regions": json.loads(config_path.read_text(encoding="utf-8"))}
+    return {
+        "saved": len(regions),
+        "events": len(events),
+        "tracks_examined": len(trajectories),
+        "tracks_with_multiple_observations": sum(
+            len(trajectory.observations) > 1 for trajectory in trajectories
+        ),
+        "observations_examined": len(observations),
+        "event_counts": event_counts,
+        "regions": json.loads(config_path.read_text(encoding="utf-8")),
+    }
 
 def temporal_frame(request):
     """Serve the sampled evidence frame by its original video frame index."""
