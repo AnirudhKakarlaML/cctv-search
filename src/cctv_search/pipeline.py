@@ -1,5 +1,6 @@
-"""Part 4: connects ingestion, detection, embeddings, storage and search."""
+"""Connect ingestion, YOLO + ByteTrack, temporal analysis, embeddings and storage."""
 import hashlib
+import json
 import os
 import shutil
 import threading
@@ -14,8 +15,12 @@ from .ingestion import extract_frames
 from .models import SearchResult
 from .search import SearchEngine
 from .storage import Database, VectorStore
+from .temporal import (
+    Camera, Region, analyse_trajectory, build_trajectories,
+    detect_region_events, iter_sliding_windows,
+)
 
-Progress = Callable[[str, float], None]  # (stage name, fraction of the whole job, 0 to 1)
+Progress = Callable[[str, float], None]
 
 
 class Pipeline:
@@ -26,10 +31,8 @@ class Pipeline:
         self.vectors = VectorStore(self.settings.embeddings_dir)
         self.engine = SearchEngine(self.database, self.vectors)
         self._detector, self._embedder = detector, embedder
-        # Two browser tabs, or a refresh, can start two runs. Only one may change files at a time.
         self._lock = threading.RLock()
 
-    # Models are loaded on first use, so the app opens quickly.
     @property
     def detector(self) -> ObjectDetector:
         if self._detector is None:
@@ -49,40 +52,102 @@ class Pipeline:
         return self._embedder
 
     def process_video(self, source: BinaryIO, name: str, interval: float = 1.0,
-                      on_progress: Progress | None = None) -> str:
-        """Index a video and return its id. The same file again replaces its old index."""
+                      on_progress: Progress | None = None, *, camera_id: str | None = None,
+                      camera: Camera | None = None, regions: Sequence[Region] = ()) -> str:
+        """Index a video and its temporal metadata; camera regions are optional."""
         report = on_progress or (lambda stage, fraction: None)
-
         while not self._lock.acquire(timeout=0.5):
             report("Waiting for another video to finish", 0.0)
         try:
-            return self._process(source, name, interval, report)
+            return self._process(source, name, interval, report, camera_id, camera, regions)
         finally:
             self._lock.release()
 
-    def _process(self, source: BinaryIO, name: str, interval: float, report: Progress) -> str:
+    def _process(self, source: BinaryIO, name: str, interval: float, report: Progress,
+                 camera_id: str | None, camera: Camera | None,
+                 regions: Sequence[Region]) -> str:
         def stage(label: str, begin: float, end: float):
             return lambda done, total: report(label, begin + (end - begin) * done / total)
 
         report("Saving video", 0.0)
         video_id, video_path = self._store_upload(source, name)
         already_indexed = any(v.id == video_id for v in self.database.list_videos())
-        # Work in a new folder, so a failed re-run leaves the old index usable.
         frames_dir = self.settings.frames_dir / video_id / os.urandom(4).hex()
+        temporal_path = self.settings.temporal_dir / f"{video_id}.json"
         try:
             info, frames = extract_frames(video_path, frames_dir, interval,
-                                          on_progress=stage("Extracting frames", 0.02, 0.25))
-            report("Loading detection model", 0.25)
-            detections = self.detector.detect(frames, stage("Detecting objects", 0.27, 0.6))
+                                          on_progress=stage("Extracting frames", 0.02, 0.22))
+            report("Loading detection and tracking model", 0.22)
+
+            # Keep ordinary YOLO detections for searchable records. ByteTrack can
+            # filter detections, so its Results must not replace this data.
+            detections = self.detector.detect(frames, stage("Detecting objects", 0.24, 0.40))
+            if callable(getattr(self.detector, "track", None)):
+                observations = self.detector.track(
+                    frames, stage("YOLO + ByteTrack tracking", 0.40, 0.58))
+            else:
+                # Preserve compatibility with injected detection-only detectors.
+                observations = ()
+
+            resolved_camera_id = camera_id or (camera.camera_id if camera else video_id)
+            trajectories = build_trajectories(observations, resolved_camera_id)
+            window_count = sum(1 for _ in iter_sliding_windows(observations))
+            motion = [analyse_trajectory(item) for item in trajectories]
+            events = ()
+            if camera is not None:
+                if camera.camera_id != resolved_camera_id:
+                    raise ValueError("camera_id must match the supplied camera.camera_id.")
+                if (camera.frame_width, camera.frame_height) != (info.width, info.height):
+                    raise ValueError("Camera dimensions must match the extracted video frame dimensions.")
+                events = tuple(
+                    event
+                    for trajectory in trajectories
+                    for event in detect_region_events(trajectory, camera, regions)
+                )
+            temporal_payload = {
+                "camera_id": resolved_camera_id,
+                "window_count": window_count,
+                "track_observation_count": len(observations),
+                "trajectories": [
+                    {
+                        "track_id": trajectory.track_id,
+                        "class_name": trajectory.class_name,
+                        "start_seconds": trajectory.start_seconds,
+                        "end_seconds": trajectory.end_seconds,
+                        "motion": {
+                            "direction": summary.direction,
+                            "path_length_pixels": summary.path_length_pixels,
+                            "net_displacement_pixels": summary.net_displacement_pixels,
+                            "average_speed_pixels_per_second": summary.average_speed_pixels_per_second,
+                            "is_moving": summary.is_moving,
+                        },
+                    }
+                    for trajectory, summary in zip(trajectories, motion, strict=True)
+                ],
+                "events": [
+                    {
+                        "event_type": event.event_type,
+                        "track_id": event.track_id,
+                        "class_name": event.class_name,
+                        "region_id": event.region_id,
+                        "region_name": event.region_name,
+                        "timestamp_seconds": event.timestamp_seconds,
+                    }
+                    for event in events
+                ],
+            }
             report("Loading search model", 0.6)
             embeddings = self.embedder.embed_images(
-                [frame.path for frame in frames], stage("Making frames searchable", 0.63, 0.97))
-            report("Saving index", 0.97)
+                [frame.path for frame in frames], stage("Making frames searchable", 0.63, 0.94))
+            report("Saving index", 0.95)
             self.database.delete_video(video_id)
             self.vectors.save(video_id, embeddings)
             self.database.save_video(video_id, name, video_path, info.duration, info.fps,
                                      info.width, info.height, detections)
-        except BaseException:  # includes Streamlit stopping the script half-way
+            temporary = temporal_path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(temporal_payload, indent=2), encoding="utf-8")
+            os.replace(temporary, temporal_path)
+        except BaseException:
             shutil.rmtree(frames_dir, ignore_errors=True)
             if not already_indexed:
                 self.delete_video(video_id)
@@ -99,17 +164,16 @@ class Pipeline:
                                   required_classes, min_gap)
 
     def delete_video(self, video_id: str) -> None:
-        """Remove a video and everything made from it."""
         with self._lock:
             self.database.delete_video(video_id)
             self.vectors.delete(video_id)
             shutil.rmtree(self.settings.frames_dir / video_id, ignore_errors=True)
+            (self.settings.temporal_dir / f"{video_id}.json").unlink(missing_ok=True)
             for folder in (self.settings.videos_dir, self.settings.clips_dir):
                 for path in folder.glob(f"{video_id}*"):
                     path.unlink(missing_ok=True)
 
     def _store_upload(self, source: BinaryIO, name: str) -> tuple[str, Path]:
-        """Copy the upload to disk in chunks. The id is a hash of the content."""
         digest = hashlib.sha256()
         temporary = self.settings.videos_dir / f"upload-{os.urandom(4).hex()}.tmp"
         try:

@@ -15,13 +15,10 @@ class Settings:
     data_dir: Path = field(
         default_factory=lambda: Path(os.environ.get("CCTV_DATA_DIR", PROJECT_ROOT / "data"))
     )
-    # Detection
     yolo_model: str = _env("CCTV_YOLO_MODEL", "yolo11n.pt")
     detection_confidence: float = _env("CCTV_DETECTION_CONFIDENCE", 0.35)
     detection_batch_size: int = _env("CCTV_DETECTION_BATCH", 16)
-    # Embeddings
     clip_model: str = _env("CCTV_CLIP_MODEL", "ViT-B-32")
-    # A pretrained tag known to OpenCLIP, or a path to a weights file.
     clip_pretrained: str = _env("CCTV_CLIP_PRETRAINED", "laion2b_s34b_b79k")
     embedding_batch_size: int = _env("CCTV_EMBEDDING_BATCH", 32)
 
@@ -42,6 +39,10 @@ class Settings:
         return self.data_dir / "embeddings"
 
     @property
+    def temporal_dir(self) -> Path:
+        return self.data_dir / "temporal"
+
+    @property
     def clips_dir(self) -> Path:
         return self.data_dir / "clips"
 
@@ -51,5 +52,5 @@ class Settings:
 
     def create_dirs(self) -> None:
         for path in (self.videos_dir, self.frames_dir, self.embeddings_dir,
-                     self.clips_dir, self.models_dir):
+                     self.temporal_dir, self.clips_dir, self.models_dir):
             path.mkdir(parents=True, exist_ok=True)
