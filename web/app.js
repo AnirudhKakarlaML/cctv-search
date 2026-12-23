@@ -144,6 +144,7 @@ function show(p){
 all('nav button').forEach((btn,i)=>btn.onclick=()=>show(i))
 function card(v,result){
   const a=node('article',grid), b=node('button',a,'','card')
+  a.dataset.videoId=v.id
   const src=i=>'/frame/'+v.id+'/'+i
   const index=result?.index??Math.floor(v.count*.25)
   const img=node('img',b)
@@ -195,39 +196,13 @@ function card(v,result){
   temporalPanel(a,v)
 }
 
-async function temporalPanel(parent,video){
-  const details=node('details',parent,'','temporal-panel')
-  const summary=node('summary',details,'Temporal analysis')
-  let loaded=false
-  details.addEventListener('toggle',async()=>{
-    if(!details.open||loaded)return
-    loaded=true
-    const body=node('div',details,'','temporal-body')
-    body.textContent='Loading tracks and events…'
-    try{
-      const data=await request('/temporal/'+encodeURIComponent(video.id))
-      body.replaceChildren()
-      node('p',body,data.track_observation_count+' tracked observations · '+data.trajectories.length+' tracks · '+data.window_count+' time windows','temporal-counts')
-      if(data.trajectories.length){
-        const tracks=node('div',body,'','temporal-tracks')
-        for(const track of data.trajectories.slice(0,8)){
-          const line=node('p',tracks)
-          line.textContent='#'+track.track_id+' · '+track.class_name+' · '+track.motion.direction+' · '+track.motion.average_speed_pixels_per_second.toFixed(1)+' px/s · '+time(track.start_seconds)+'–'+time(track.end_seconds)
-        }
-        if(data.trajectories.length>8)node('small',body,'Showing 8 of '+data.trajectories.length+' tracks.')
-      }else node('p',body,'No tracked objects were found. Try processing this recording with a shorter sampling interval.')
-      if(data.events.length){
-        node('strong',body,'Region events')
-        for(const event of data.events){
-          const line=node('p',body)
-          line.textContent=event.class_name+' #'+event.track_id+' '+event.event_type+' '+event.region_name+' at '+time(event.timestamp_seconds)
-        }
-      }else node('small',body,'No region events recorded. Region polygons must be configured during ingestion to detect entries, exits and approaches.')
-      summary.textContent='Temporal analysis · '+data.trajectories.length+' tracks'
-    }catch(error){body.textContent=error.message;loaded=false}
-  })
+function temporalPanel(parent,video){
+  const button=node('button',parent,'Open activity timeline ↗','temporal-open')
+  button.type='button'
+  button.dataset.videoId=video.id
+  button.setAttribute('aria-haspopup','dialog')
+  button.setAttribute('aria-label','Open temporal analysis for '+video.name)
 }
-
 function run(text){query.value=text;by('search').requestSubmit()}
 all('#suggest button').forEach(btn=>btn.onclick=()=>run(btn.textContent))
 by('filter').onclick=()=>by('filters').showModal()
@@ -320,6 +295,10 @@ by('expand').hidden=!document.fullscreenEnabled
 by('expand').onclick=()=>screenBox.requestFullscreen()
 screenBox.ondblclick=()=>document.fullscreenElement?document.exitFullscreen():by('expand').click()
 viewer.onclose=()=>{clips++;activeClip=null;updateOverlay();player.pause();player.removeAttribute('src');player.load()}
+document.addEventListener('jarvis:temporal-seek',event=>{
+  const video=videos.find(item=>item.id===event.detail?.videoId)
+  if(video)watch(video,{time:Number(event.detail.time)||0})
+})
 function watch(v,result){
   by('title').textContent=v.name
   timeline.max=v.duration
