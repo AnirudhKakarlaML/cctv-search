@@ -200,10 +200,13 @@ function card(v,result){
 
 function temporalPanel(parent,video){
   const button=node('button',parent,'Open activity timeline ↗','temporal-open')
-  button.type='button'
-  button.dataset.videoId=video.id
+  button.type='button';button.dataset.videoId=video.id
   button.setAttribute('aria-haspopup','dialog')
   button.setAttribute('aria-label','Open temporal analysis for '+video.name)
+  const regions=node('button',parent,'Draw entry / exit regions','region-open')
+  regions.type='button';regions.dataset.videoId=video.id
+  regions.setAttribute('aria-haspopup','dialog')
+  regions.setAttribute('aria-label','Draw entry and exit regions for '+video.name)
 }
 function run(text){query.value=text;by('search').requestSubmit()}
 all('#suggest button').forEach(btn=>btn.onclick=()=>run(btn.textContent))
