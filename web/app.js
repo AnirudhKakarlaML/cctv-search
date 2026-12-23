@@ -192,7 +192,42 @@ function card(v,result){
       }
     }
   }
+  temporalPanel(a,v)
 }
+
+async function temporalPanel(parent,video){
+  const details=node('details',parent,'','temporal-panel')
+  const summary=node('summary',details,'Temporal analysis')
+  let loaded=false
+  details.addEventListener('toggle',async()=>{
+    if(!details.open||loaded)return
+    loaded=true
+    const body=node('div',details,'','temporal-body')
+    body.textContent='Loading tracks and events…'
+    try{
+      const data=await request('/temporal/'+encodeURIComponent(video.id))
+      body.replaceChildren()
+      node('p',body,data.track_observation_count+' tracked observations · '+data.trajectories.length+' tracks · '+data.window_count+' time windows','temporal-counts')
+      if(data.trajectories.length){
+        const tracks=node('div',body,'','temporal-tracks')
+        for(const track of data.trajectories.slice(0,8)){
+          const line=node('p',tracks)
+          line.textContent='#'+track.track_id+' · '+track.class_name+' · '+track.motion.direction+' · '+track.motion.average_speed_pixels_per_second.toFixed(1)+' px/s · '+time(track.start_seconds)+'–'+time(track.end_seconds)
+        }
+        if(data.trajectories.length>8)node('small',body,'Showing 8 of '+data.trajectories.length+' tracks.')
+      }else node('p',body,'No tracked objects were found. Try processing this recording with a shorter sampling interval.')
+      if(data.events.length){
+        node('strong',body,'Region events')
+        for(const event of data.events){
+          const line=node('p',body)
+          line.textContent=event.class_name+' #'+event.track_id+' '+event.event_type+' '+event.region_name+' at '+time(event.timestamp_seconds)
+        }
+      }else node('small',body,'No region events recorded. Region polygons must be configured during ingestion to detect entries, exits and approaches.')
+      summary.textContent='Temporal analysis · '+data.trajectories.length+' tracks'
+    }catch(error){body.textContent=error.message;loaded=false}
+  })
+}
+
 function run(text){query.value=text;by('search').requestSubmit()}
 all('#suggest button').forEach(btn=>btn.onclick=()=>run(btn.textContent))
 by('filter').onclick=()=>by('filters').showModal()
