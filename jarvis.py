@@ -63,6 +63,26 @@ def temporal(request):
     return JSONResponse(payload)
 
 
+
+def temporal_frame(request):
+    """Serve the sampled evidence frame by its original video frame index."""
+    video_id = request.path_params["video"]
+    frame_index = request.path_params["frame_index"]
+    if video_id not in {video.id for video in db.list_videos()}:
+        return PlainTextResponse("Recording unavailable", 404)
+    with sqlite3.connect(settings.db_path) as connection:
+        row = connection.execute(
+            "SELECT path FROM frames WHERE video_id=? AND frame_index=? LIMIT 1",
+            (video_id, frame_index),
+        ).fetchone()
+    if not row:
+        return PlainTextResponse("Evidence frame unavailable", 404)
+    path = settings.data_dir / row[0]
+    if not path.is_file():
+        return PlainTextResponse("Evidence frame unavailable", 404)
+    return FileResponse(path, media_type="image/jpeg")
+
+
 def frame(request):
     row = frame_rows(**request.path_params)
     if not row:
@@ -186,6 +206,7 @@ routes = [
     Route("/library", library),
     Route("/frame/{video}/{index:int}", frame),
     Route("/temporal/{video}", temporal),
+    Route("/temporal-frame/{video}/{frame_index:int}", temporal_frame),
     Route("/progress/{job}", lambda r: JSONResponse(progress.get(r.path_params["job"]))),
     Route("/api/{op}", action, methods=["POST"]),
     Mount("/clips", StaticFiles(directory=settings.clips_dir)),
