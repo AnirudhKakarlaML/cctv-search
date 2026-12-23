@@ -67,7 +67,12 @@
     const shown=all.filter(item=>choice==='all'||(choice==='events'?item._event:!item._event&&item.activity_type===choice))
     list.replaceChildren()
     if(!shown.length){
-      const message=choice==='events'?'No region events were recorded for this video. Region boundaries must be configured before processing.':'No entries match this filter. Try another activity type.'
+      const observationCount=Number(currentData.track_observation_count)||0;
+      const message=choice==='events'
+        ? (observationCount
+          ? 'No region crossings were detected in the saved tracking observations. The detector checks each tracked object centre path against your polygons, including crossings that happen between sampled frames. An object already inside at its first observation is not counted as entering. Try adjusting the region to cover the path.'
+          : 'This recording has no saved tracking observations, so region events cannot be calculated. Reprocess the recording with temporal tracking enabled.')
+        : 'No entries match this filter. Try another activity type.'
       list.append(el('div','temporal-empty',message));return
     }
     for(const item of shown){
