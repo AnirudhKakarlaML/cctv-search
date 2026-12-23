@@ -45,7 +45,8 @@
       const closest=related.sort((a,b)=>Math.abs(a.timestamp_seconds-item.timestamp_seconds)-Math.abs(b.timestamp_seconds-item.timestamp_seconds)).slice(0,2)
       return {...item,activity_type:item.event_type,_key:'event:'+index,_observations:closest,_event:true}
     })
-    return [...items,...events].sort((a,b)=>a.start_seconds-b.start_seconds||a.timestamp_seconds-b.timestamp_seconds)
+    const at=item=>Number(item._event?item.timestamp_seconds:item.start_seconds)||0
+    return [...items,...events].sort((a,b)=>at(a)-at(b))
   }
   function render(){
     status.hidden=true
@@ -103,7 +104,7 @@
     selectedKey=key
     const item=activities().find(entry=>entry._key===key)
     if(!item)return
-    for(const button of list.querySelectorAll('.temporal-activity'))button.setAttribute('aria-pressed',String(button.querySelector('.temporal-activity-copy strong')?.textContent===(item._event?eventTitle(item):activityTitle(item))&&button.querySelector('.temporal-time')?.textContent===time(item._event?item.timestamp_seconds:item.start_seconds)))
+    for(const button of list.querySelectorAll('.temporal-activity'))button.setAttribute('aria-pressed',String(button.dataset.key===key))
     evidence.replaceChildren()
     by('temporal-evidence-help').textContent='Supporting sampled frames · select a frame to jump to that moment.'
     const refs=item._observations||[]
