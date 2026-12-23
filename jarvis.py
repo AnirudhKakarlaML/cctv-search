@@ -129,6 +129,46 @@ async def action(request):
         return PlainTextResponse(str(exc) or "Operation failed", 400)
 
 
+def playback_frames(video_id, start, end):
+    """Keep empty samples so boxes disappear when an object leaves."""
+    with sqlite3.connect(settings.db_path) as conn:
+        rows = conn.execute("""
+            SELECT f.frame_index, f.timestamp, d.class_name, d.x1, d.y1, d.x2, d.y2
+            FROM frames f LEFT JOIN detections d ON d.frame_id=f.id
+            WHERE f.video_id=? AND f.timestamp BETWEEN ? AND ?
+            ORDER BY f.timestamp, d.id
+        """, (video_id, start - 5, end + 5)).fetchall()
+    samples = {}
+    for index, timestamp, name, *box in rows:
+        sample = samples.setdefault(index, dict(time=timestamp-start, objects=[]))
+        if name:
+            sample["objects"].append(dict(name=name, box=box))
+
+    # Link saved search boxes to their nearest matching ByteTrack observation.
+    path = settings.temporal_dir / f"{video_id}.json"
+    if path.exists():
+        try:
+            observations = json.loads(path.read_text(encoding="utf-8"))["observations"]
+            for obs in observations:
+                sample = samples.get(obs["frame_index"])
+                if sample is None:
+                    continue
+                candidates = [obj for obj in sample["objects"]
+                              if obj["name"] == obs["class_name"] and "track" not in obj]
+                if candidates:
+                    def overlap(obj):
+                        x, y, r, b = obj["box"]
+                        u, v, s, t = obs["bbox"]
+                        area = max(0, min(r, s)-max(x, u))*max(0, min(b, t)-max(y, v))
+                        return area / max(1, (r-x)*(b-y)+(s-u)*(t-v)-area)
+                    best = max(candidates, key=overlap)
+                    if overlap(best) >= 0.5:
+                        best["track"] = obs["track_id"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # Older recordings can still use their detector boxes.
+    return list(samples.values())
+
+
 def clip(data):
     with lock:
         v = next((v for v in db.list_videos() if v.id == data["id"]), None)
@@ -138,7 +178,8 @@ def clip(data):
         start = max(0, t - min(60, max(0, float(data["before"]))))
         end = min(v.duration, t + min(60, max(1, float(data["after"]))))
         path = make_clip(v.path, settings.clips_dir, start, end)
-        return dict(url="/clips/" + path.name, start=start, end=end)
+        return dict(url="/clips/" + path.name, start=start, end=end,
+                    width=v.width, height=v.height, frames=playback_frames(v.id, start, end))
 
 
 routes = [

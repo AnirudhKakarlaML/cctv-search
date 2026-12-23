@@ -272,7 +272,54 @@ by('search').onsubmit=async e=>{
 }
 all('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
 const viewer=by('viewer'), player=$('video'), timeline=by('timeline')
-viewer.onclose=()=>{clips++;player.pause();player.removeAttribute('src');player.load()}
+const overlay=by('overlay'), showBoxes=by('showBoxes'), screenBox=by('screen')
+let activeClip=null, paintHandle=0
+function paintObjects(){
+  const ctx=overlay.getContext('2d')
+  ctx.clearRect(0,0,overlay.width,overlay.height)
+  if(!showBoxes.checked||!activeClip||player.readyState<2)return
+  const frames=activeClip.frames, t=player.currentTime
+  const right=frames.findIndex(f=>f.time>t)
+  const a=right<0?frames.at(-1):frames[right-1], b=frames[right]
+  const closest=!a?b:!b||t-a.time<=b.time-t?a:b
+  if(!closest||Math.abs(t-closest.time)>1.02)return
+  const scale=Math.max(1,overlay.width/800)
+  ctx.lineWidth=2*scale
+  ctx.font='600 '+14*scale+'px system-ui'
+  ctx.textBaseline='top'
+  for(const obj of closest.objects){
+    let box=obj.box
+    if(obj.track!=null&&a&&b&&b.time-a.time<=1.1){
+      const next=(closest===a?b:a)
+      const other=next.objects.find(o=>o.track===obj.track&&o.name===obj.name)
+      if(other){
+        const fraction=(t-closest.time)/(next.time-closest.time)
+        box=box.map((v,i)=>v+(other.box[i]-v)*fraction)
+      }
+    }
+    const [x,y,r,s]=box
+    const label=obj.name+(obj.track!=null?' #'+obj.track:'')
+    const w=ctx.measureText(label).width+10*scale, h=21*scale
+    const left=Math.max(0,Math.min(x,overlay.width-w)), top=Math.max(0,y-h)
+    ctx.strokeStyle=ctx.fillStyle='#91ffdf'
+    ctx.strokeRect(x,y,r-x,s-y)
+    ctx.fillRect(left,top,w,h)
+    ctx.fillStyle='#062621'
+    ctx.fillText(label,left+5*scale,top+2*scale)
+  }
+}
+function updateOverlay(){
+  cancelAnimationFrame(paintHandle)
+  paintObjects()
+  if(activeClip&&showBoxes.checked&&!player.paused&&!player.ended)
+    paintHandle=requestAnimationFrame(updateOverlay)
+}
+for(const event of ['loadeddata','play','pause','seeked','ended'])player.addEventListener(event,updateOverlay)
+showBoxes.onchange=updateOverlay
+by('expand').hidden=!document.fullscreenEnabled
+by('expand').onclick=()=>screenBox.requestFullscreen()
+screenBox.ondblclick=()=>document.fullscreenElement?document.exitFullscreen():by('expand').click()
+viewer.onclose=()=>{clips++;activeClip=null;updateOverlay();player.pause();player.removeAttribute('src');player.load()}
 function watch(v,result){
   by('title').textContent=v.name
   timeline.max=v.duration
@@ -285,9 +332,14 @@ function watch(v,result){
     by('download').hidden=true
     by('info').textContent='Preparing clip…'
     player.pause()
+    activeClip=null
+    updateOverlay()
     try{
       const clip=await request('/api/clip',{id:v.id,time:t,before:by('before').value,after:by('after').value})
       if(token!==clips)return
+      overlay.width=clip.width
+      overlay.height=clip.height
+      activeClip=clip
       player.src=clip.url
       Object.assign(by('download'),{href:clip.url,hidden:false,download:v.name+'-'+Math.floor(t)+'s.mp4'})
       by('info').textContent='Clip '+time(clip.start)+' – '+time(clip.end)+' · Selected frame at +'+(t-clip.start).toFixed(1)+'s'
