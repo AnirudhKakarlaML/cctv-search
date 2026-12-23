@@ -71,7 +71,7 @@
     }
     for(const item of shown){
       const button=el('button','temporal-activity')
-      button.type='button';button.setAttribute('aria-pressed',String(item._key===selectedKey))
+      button.type='button';button.dataset.key=item._key;button.setAttribute('aria-pressed',String(item._key===selectedKey))
       const stamp=item._event?item.timestamp_seconds:item.start_seconds
       button.append(el('span','temporal-time',time(stamp)))
       const copy=el('span','temporal-activity-copy')
@@ -101,7 +101,6 @@
   }
   function select(key){
     selectedKey=key
-    for(const button of list.querySelectorAll('.temporal-activity'))button.setAttribute('aria-pressed',String(button.dataset.key===key))
     const item=activities().find(entry=>entry._key===key)
     if(!item)return
     for(const button of list.querySelectorAll('.temporal-activity'))button.setAttribute('aria-pressed',String(button.querySelector('.temporal-activity-copy strong')?.textContent===(item._event?eventTitle(item):activityTitle(item))&&button.querySelector('.temporal-time')?.textContent===time(item._event?item.timestamp_seconds:item.start_seconds)))
