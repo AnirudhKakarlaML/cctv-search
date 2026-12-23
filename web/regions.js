@@ -95,7 +95,8 @@
     try{
       const result=await request('/api/regions',{video_id:videoId,regions});
       regions=result.regions||regions;renderList();draw();
-      status.textContent='Saved '+result.saved+' region(s). Recalculated '+result.events+' region event(s). Open the activity timeline to review them.';
+      const examined='Examined '+result.tracks_examined+' tracked histories and '+result.observations_examined+' observations ('+result.tracks_with_multiple_observations+' histories had multiple observations).';
+      status.textContent='Saved '+result.saved+' region(s). Found '+result.events+' crossing/approach event(s). '+examined+' Open the activity timeline to review them.';
       document.dispatchEvent(new CustomEvent('jarvis:regions-saved',{detail:{videoId,events:result.events}}));
     }catch(error){status.textContent=error.message}
   };
