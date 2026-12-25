@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from cctv_search.detection import ObjectDetector
+from cctv_search.detection.detector import _sampled_frame_rate
 from cctv_search.utils import run_in_batches
 
 
@@ -24,6 +25,23 @@ class FakeYolo:
                 names={0: "person", 1: "bicycle"},
                 boxes=SimpleNamespace(xyxy=data[:, :4], conf=data[:, 4], cls=data[:, 5])))
         return outputs
+
+
+def test_sampled_frame_rate_tracks_extraction_interval(make_frames):
+    frames = make_frames(4)
+    assert _sampled_frame_rate(frames) == 1
+
+    half_second = [frame.__class__(frame.index, frame.timestamp * 0.5, frame.path)
+                   for frame in frames]
+    assert _sampled_frame_rate(half_second) == 2
+
+    five_seconds = [frame.__class__(frame.index, frame.timestamp * 5, frame.path)
+                    for frame in frames]
+    assert _sampled_frame_rate(five_seconds) == 1
+
+
+def test_single_frame_uses_conservative_tracker_rate(make_frames):
+    assert _sampled_frame_rate(make_frames(1)) == 1
 
 
 def test_results_are_structured_and_keep_their_frame(make_frames):
